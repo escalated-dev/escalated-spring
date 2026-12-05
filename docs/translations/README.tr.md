@@ -169,7 +169,7 @@ dependencies {
 }
 ```
 
-Ardından `implementation("dev.escalated:escalated-spring:0.2.14")` satırını `mavenLocal()` ile birlikte uygulamanıza ekleyin ve `escalated.enabled=true` ayarını yapın. Java 17+ ve Spring Boot 4.1 gerekir. [Başlangıç kılavuzu](../getting-started.md) yapılandırmayı, veritabanını ve oturum açmayı anlatır; [Inertia sayfaları](../ui.md) ise `escalated.ui.enabled=true` ile ortak ekranları açar.
+Ardından `implementation("dev.escalated:escalated-spring:0.2.14")` satırını `mavenLocal()` ile birlikte uygulamanıza ekleyin ve `escalated.enabled=true` ayarını yapın. Java 17+ ve Spring Boot 4.2 gerekir. [Başlangıç kılavuzu](../getting-started.md) yapılandırmayı, veritabanını ve oturum açmayı anlatır; [Inertia sayfaları](../ui.md) ise `escalated.ui.enabled=true` ile ortak ekranları açar.
 
 ## tiketler, ekler, etkinlik zaman çizelgesi
 

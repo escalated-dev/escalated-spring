@@ -94,7 +94,7 @@ looked up, so wrong-token guesses count too. Tune or switch it off with
 routes upstream.
 
 The client IP is `HttpServletRequest#getRemoteAddr()`. **Behind a reverse proxy
-or load balancer, set `server.forward-headers-strategy` (and your container's
+or load balancer, set `server.request.header.forwarded.strategy` (and your container's
 trusted proxies)**, or every guest shares the proxy's address. Counters are kept
 in memory per process; a multi-instance deployment should define a shared
 `dev.escalated.services.ratelimit.GuestRateLimitStore` bean (e.g. Redis-backed).
