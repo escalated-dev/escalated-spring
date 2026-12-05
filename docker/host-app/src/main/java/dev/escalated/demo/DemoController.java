@@ -46,7 +46,7 @@ public class DemoController {
             AgentProfile a = new AgentProfile();
             a.setName((String) row[0]);
             a.setEmail((String) row[1]);
-            a.setUserId((Long) row[2]);
+            a.setUserId(String.valueOf(row[2]));
             a.setActive(true);
             a.setAvailable(true);
             agents.save(a);
