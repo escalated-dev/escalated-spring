@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **Dependencies:** Spring Boot 4.1.3 (library and docker host app), embedded Tomcat 11.0.29 (core, EL and WebSocket), Jackson 2 BOM 2.23.0, Jackson 3 BOM 3.1.9, Nimbus OAuth 2.0 SDK 11.39.1, Nimbus JOSE + JWT 10.11, Gradle 9.9.1, and for the build only Checkstyle 10.26.1, plexus-utils 4.2.0 and commons-lang3 3.22.0 (#188, #190, #191, #192, #193). The docker host app stays on the library's Boot line instead of 4.2.0 (#198): it is built as a subproject of the library, so both must load the same Boot plugin.
+
 ## [0.2.14] - 2026-11-25
 ### Added
 - `escalated.guest.routes-enabled` (default true, env `ESCALATED_GUEST_ROUTES`): false registers no guest route (`/escalated/guest/**`, `/escalated/api/guest/**`). The `guest_tickets_enabled` setting still works while they are mounted.
