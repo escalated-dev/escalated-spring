@@ -1206,7 +1206,7 @@ public class EscalatedProperties {
      * request over the limit gets {@code 429} with {@code Retry-After}.
      *
      * <p>The client IP is {@code HttpServletRequest#getRemoteAddr()}. Behind a
-     * reverse proxy or load balancer, set {@code server.forward-headers-strategy}
+     * reverse proxy or load balancer, set {@code server.request.header.forwarded.strategy}
      * and configure your container's trusted proxies, or every guest shares the
      * proxy's address.
      *

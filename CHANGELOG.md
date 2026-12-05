@@ -7,8 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Upgrading
+- **Spring Boot 4.2 is now required.** The library is built against Spring Boot 4.2.0 (Spring Framework 7.1, Spring Security 7.2, Flyway 12.11), and the published POM pins the versions Boot 4.2.0 manages. A host still on Spring Boot 4.1 must upgrade Boot first; see the [Spring Boot 4.2 release notes](https://github.com/spring-projects/spring-boot/wiki/Spring-Boot-4.2-Release-Notes).
+- Behind a reverse proxy, the property these docs point to is now `server.request.header.forwarded.strategy` (Boot 4.2 deprecates `server.forward-headers-strategy`, and its `native` value is now `web-server`). Setting both fails startup.
+
 ### Changed
-- **Dependencies:** Spring Boot 4.1.3 (library and docker host app), embedded Tomcat 11.0.29 (core, EL and WebSocket), Jackson 2 BOM 2.23.0, Jackson 3 BOM 3.1.9, Nimbus OAuth 2.0 SDK 11.39.1, Nimbus JOSE + JWT 10.11, Gradle 9.9.1, and for the build only Checkstyle 10.26.1, plexus-utils 4.2.0 and commons-lang3 3.22.0 (#188, #190, #191, #192, #193). The docker host app stays on the library's Boot line instead of 4.2.0 (#198): it is built as a subproject of the library, so both must load the same Boot plugin.
+- **Dependencies:** Spring Boot 4.2.0 (library and docker host app, replacing #198, which moved only the host app), embedded Tomcat 11.0.29 (core, EL and WebSocket), Jackson 2 BOM 2.23.0, Jackson 3 BOM 3.1.9, Nimbus OAuth 2.0 SDK 11.39.1, Nimbus JOSE + JWT 10.11, Gradle 9.9.1, and for the build only Checkstyle 10.26.1, plexus-utils 4.2.0 and commons-lang3 3.22.0 (#188, #190, #191, #192, #193). The Tomcat and Jackson pins stay ahead of what Boot 4.2.0 manages (Tomcat 11.0.27, Jackson 2 2.21.8, Jackson 3 3.1.8). The docker host app is built as a subproject of the library, so both move to the same Boot plugin together.
 
 ## [0.2.14] - 2026-11-25
 ### Added

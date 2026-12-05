@@ -80,7 +80,7 @@ already exempt from CSRF and stateless, and stay that way. Guest rate limits
 apply to embedded requests unchanged.
 
 The same-origin check compares `Origin` with the request's scheme, host and
-port. Behind a reverse proxy, set `server.forward-headers-strategy` so those
+port. Behind a reverse proxy, set `server.request.header.forwarded.strategy` so those
 are the public ones.
 
 The filter is deliberately not Spring's `CorsConfiguration`: the host's global
@@ -177,7 +177,7 @@ a one-hour cache and an ETag (304 on `If-None-Match`).
   or it differs in scheme or port (`http://` vs `https://`, `:8080`).
 - **Everything is treated as cross-origin, or nothing is.** Behind a proxy,
   the request's own scheme and host are the proxy's unless
-  `server.forward-headers-strategy` is set.
+  `server.request.header.forwarded.strategy` is set.
 - **A host `WebMvcConfigurer` CORS mapping for `/**`.** It is not needed for
   the widget routes. The filter answers their preflights before it, and for
   listed origins Spring leaves the filter's grant in place.

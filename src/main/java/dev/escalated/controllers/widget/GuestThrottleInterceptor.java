@@ -26,7 +26,7 @@ import org.springframework.web.servlet.HandlerInterceptor;
  * guessed at speed.
  *
  * <p>The client IP is {@link HttpServletRequest#getRemoteAddr()}. Behind a proxy
- * the host must set {@code server.forward-headers-strategy} and trust its
+ * the host must set {@code server.request.header.forwarded.strategy} and trust its
  * proxies, or every guest shares the proxy's address.
  *
  * <p>Counters live in the host's {@link GuestRateLimitStore} bean when it

@@ -3,7 +3,7 @@
 ## Requirements
 
 - Java 17+
-- Spring Boot 4.1.x (the current build uses 4.1.2)
+- Spring Boot 4.2.x (the current build uses 4.2.0)
 - A relational database (PostgreSQL, MySQL, or H2 for development)
 
 ## Installation
