@@ -14,7 +14,16 @@ import org.springframework.stereotype.Component;
  * with snake-case field names: {@code sender}, {@code recipient},
  * {@code subject}, {@code body-plain}, {@code body-html},
  * {@code Message-Id}, {@code In-Reply-To}, {@code References}, plus
- * a JSON-encoded {@code attachments} field.
+ * a JSON-encoded {@code attachments} field and {@code message-headers},
+ * every header of the message as a JSON array of {@code [name, value]}
+ * pairs.
+ *
+ * <p>Every header in {@code message-headers} is kept, so later checks
+ * (such as the receiving server's {@code Authentication-Results}) can
+ * read them. A header that appears more than once keeps its first
+ * value: headers are prepended in transit, so the first one is the one
+ * the receiving server (Mailgun) added. The threading headers come from
+ * the top-level fields as before.
  *
  * <p>The Spring controller already ingests a
  * {@code Map<String,Object>} from the webhook body, so this parser
@@ -57,6 +66,12 @@ public class MailgunInboundParser implements InboundEmailParser {
         putIfNonEmpty(headers, "Message-ID", stringAt(payload, "Message-Id"));
         putIfNonEmpty(headers, "In-Reply-To", stringAt(payload, "In-Reply-To"));
         putIfNonEmpty(headers, "References", stringAt(payload, "References"));
+        for (Map.Entry<String, String> header : messageHeaders(payload.get("message-headers")).entrySet()) {
+            boolean present = headers.keySet().stream().anyMatch(name -> name.equalsIgnoreCase(header.getKey()));
+            if (!present) {
+                headers.put(header.getKey(), header.getValue());
+            }
+        }
 
         return new InboundMessage(
                 fromEmail == null ? "" : fromEmail,
@@ -76,6 +91,39 @@ public class MailgunInboundParser implements InboundEmailParser {
     private static String stringAt(Map<String, Object> payload, String key) {
         Object v = payload.get(key);
         return v == null ? null : v.toString();
+    }
+
+    /**
+     * Mailgun's {@code message-headers}: a JSON array of {@code [name, value]} pairs (a string in
+     * a form post, already a list when the body was JSON). The first value of a repeated header
+     * wins. Anything malformed is skipped.
+     */
+    static Map<String, String> messageHeaders(Object raw) {
+        Map<String, String> headers = new LinkedHashMap<>();
+        if (raw == null) {
+            return headers;
+        }
+        List<?> pairs;
+        try {
+            pairs = raw instanceof List<?> list ? list
+                    : MAPPER.readValue(raw.toString(), new TypeReference<List<Object>>() {});
+        } catch (Exception malformed) {
+            return headers;
+        }
+        for (Object pair : pairs) {
+            if (!(pair instanceof List<?> entry) || entry.size() != 2 || entry.get(0) == null || entry.get(1) == null) {
+                continue;
+            }
+            String name = entry.get(0).toString().trim();
+            if (name.isEmpty()) {
+                continue;
+            }
+            boolean seen = headers.keySet().stream().anyMatch(existing -> existing.equalsIgnoreCase(name));
+            if (!seen) {
+                headers.put(name, entry.get(1).toString());
+            }
+        }
+        return headers;
     }
 
     private static void putIfNonEmpty(Map<String, String> headers, String key, String value) {
