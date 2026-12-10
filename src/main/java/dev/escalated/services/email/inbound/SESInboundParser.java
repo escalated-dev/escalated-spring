@@ -7,9 +7,12 @@ import jakarta.mail.Session;
 import jakarta.mail.internet.InternetAddress;
 import jakarta.mail.internet.MimeMessage;
 import jakarta.mail.internet.MimeMultipart;
+import dev.escalated.services.email.SenderAuthentication;
 import java.io.ByteArrayInputStream;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import org.springframework.stereotype.Component;
@@ -115,8 +118,33 @@ public class SESInboundParser implements InboundEmailParser {
                 inReplyTo.isEmpty() ? null : inReplyTo,
                 references.isEmpty() ? null : references,
                 headers,
-                null
+                null,
+                authentication(notification)
         );
+    }
+
+    /**
+     * Sender authentication from the SES receipt verdicts ({@code receipt.spfVerdict},
+     * {@code dkimVerdict}, {@code dmarcVerdict}). The SNS notification is signed by AWS, so these
+     * are trusted; any {@code Authentication-Results} header inside the message is not read.
+     */
+    static SenderAuthentication.Result authentication(JsonNode notification) {
+        JsonNode receipt = notification.path("receipt");
+        JsonNode mail = notification.path("mail");
+        List<String> dkimSignatures = new ArrayList<>();
+        JsonNode headers = mail.path("headers");
+        if (headers.isArray()) {
+            for (JsonNode header : headers) {
+                if ("DKIM-Signature".equalsIgnoreCase(text(header, "name"))) {
+                    dkimSignatures.add(text(header, "value"));
+                }
+            }
+        }
+        String source = text(mail, "source");
+        return SenderAuthentication.fromSesReceipt(verdict -> {
+            JsonNode status = receipt.path(verdict).path("status");
+            return status.isTextual() ? status.asText() : null;
+        }, source.isEmpty() ? null : source, dkimSignatures);
     }
 
     private static JsonNode toJson(Object rawPayload) {

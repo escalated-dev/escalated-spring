@@ -2,6 +2,7 @@ package dev.escalated.services.email.inbound;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.escalated.services.email.SenderAuthentication;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -84,8 +85,37 @@ public class MailgunInboundParser implements InboundEmailParser {
                 stringAt(payload, "In-Reply-To"),
                 stringAt(payload, "References"),
                 headers,
-                extractAttachments(stringAt(payload, "attachments"))
+                extractAttachments(stringAt(payload, "attachments")),
+                authentication(payload.get("message-headers"))
         );
+    }
+
+    /**
+     * Sender authentication from the first {@code Authentication-Results} header in
+     * {@code message-headers}, which Mailgun sends in message order, top first. Only that one is
+     * read: it is the one the receiving server added, and later ones arrived with the message. It
+     * is trusted only once its authserv-id is configured (see docs/agent-email-replies.md).
+     */
+    static SenderAuthentication.Result authentication(Object raw) {
+        List<Map.Entry<String, String>> ordered = new ArrayList<>();
+        for (Object pair : headerPairs(raw)) {
+            if (pair instanceof List<?> entry && entry.size() == 2 && entry.get(0) != null && entry.get(1) != null) {
+                ordered.add(Map.entry(entry.get(0).toString(), entry.get(1).toString()));
+            }
+        }
+        return SenderAuthentication.fromOrderedHeaders(ordered);
+    }
+
+    private static List<?> headerPairs(Object raw) {
+        if (raw == null) {
+            return List.of();
+        }
+        try {
+            return raw instanceof List<?> list ? list
+                    : MAPPER.readValue(raw.toString(), new TypeReference<List<Object>>() {});
+        } catch (Exception malformed) {
+            return List.of();
+        }
     }
 
     private static String stringAt(Map<String, Object> payload, String key) {
@@ -100,17 +130,7 @@ public class MailgunInboundParser implements InboundEmailParser {
      */
     static Map<String, String> messageHeaders(Object raw) {
         Map<String, String> headers = new LinkedHashMap<>();
-        if (raw == null) {
-            return headers;
-        }
-        List<?> pairs;
-        try {
-            pairs = raw instanceof List<?> list ? list
-                    : MAPPER.readValue(raw.toString(), new TypeReference<List<Object>>() {});
-        } catch (Exception malformed) {
-            return headers;
-        }
-        for (Object pair : pairs) {
+        for (Object pair : headerPairs(raw)) {
             if (!(pair instanceof List<?> entry) || entry.size() != 2 || entry.get(0) == null || entry.get(1) == null) {
                 continue;
             }

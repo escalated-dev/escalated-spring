@@ -18,3 +18,6 @@ Dockerfile* text eol=lf
 
 # Vendored from npm @escalated-dev/escalated (dist/widget/escalated-widget.js).
 src/main/resources/META-INF/escalated/widget/escalated-widget.js linguist-generated=true -diff
+
+# Real mail line endings (CRLF) are part of what these fixtures test.
+src/test/resources/fixtures/email-replies/*.txt -text
