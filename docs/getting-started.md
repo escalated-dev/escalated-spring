@@ -111,6 +111,13 @@ escalated.webhook.max-retries=3
 escalated.email.domain=support.yourapp.com
 escalated.email.inbound-secret=${ESCALATED_INBOUND_SECRET}
 
+# Ticket email to agents and requesters (off by default; see docs/ticket-email.md).
+# The switches in Admin > Settings > Email win once saved.
+escalated.email.notify-agents-by-email=false
+escalated.email.notify-requesters-by-email=false
+escalated.email.from-address=support@yourapp.com
+escalated.email.app-url=https://support.yourapp.com
+
 # Database (example for PostgreSQL)
 spring.datasource.url=jdbc:postgresql://localhost:5432/myapp
 spring.datasource.username=user
