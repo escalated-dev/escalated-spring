@@ -14,11 +14,13 @@ The adapter can be selected via the query parameter or the `X-Escalated-Adapter`
 
 Because the webhook requires `escalated.email.inbound-secret`, outbound mail carries the signed `Reply-To` address (`reply+{id}.{hmac8}@domain`), and that address is the only thing that links an inbound message to an existing ticket. When the service is called without a secret configured, it falls back to the canonical `Message-ID` headers and subject-reference tags (e.g. `[ESC-00001]`).
 
-A matched message becomes a reply only when its `From` address is the ticket's requester (compared case-insensitively). The reply is posted as the requester, never as whoever the `From` header names, and it reopens a resolved or closed ticket. Agents reply in the app, not by email. Mail from anyone else, including an address that belongs to an agent, opens a new ticket of its own and leaves the matched ticket untouched. Unmatched messages with real content create a new ticket; SNS subscription confirmations and empty body+subject messages are skipped.
+A matched message becomes a reply only when its `From` address is the ticket's requester (compared case-insensitively). The reply is posted as the requester, never as whoever the `From` header names, and by default it reopens a resolved or closed ticket (`reopen_on_requester_reply`; quoted history is cut only when `strip_quoted_requester_replies` is on). Mail from anyone else, including an address that belongs to an agent, opens a new ticket of its own and leaves the matched ticket untouched. Staff answer by email only through the per-person address described in [agent reply by email](agent-email-replies.md), which is off by default. Unmatched messages with real content create a new ticket; SNS subscription confirmations and empty body+subject messages are skipped.
 
 `From` can still be forged, so also have your inbound provider enforce SPF, DKIM and DMARC.
 
 The parsed message keeps the provider's headers in `InboundMessage.headers()`. For Mailgun that is every header in its `message-headers` field (a repeated header keeps its first value, the one the receiving server added), plus `Message-ID`, `In-Reply-To` and `References` from the top-level fields.
+
+Each parser also reads the sender authentication results into `InboundMessage.authentication()`: the SES receipt verdicts, or the first `Authentication-Results` header for Postmark and Mailgun. Only agent replies use them; see [agent reply by email](agent-email-replies.md#sender-authentication).
 
 The emails that carry the signed Reply-To are described in [ticket email](ticket-email.md).
 

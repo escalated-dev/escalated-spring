@@ -179,7 +179,7 @@ Add that to your app's `build.gradle.kts` and set `escalated.enabled=true`. Need
 - [All features](docs/features.md) · [Getting started](docs/getting-started.md) · [The Inertia pages](docs/ui.md)
 - [Customization, localization and real-time](docs/customization.md) · [Architecture](docs/architecture.md) · [API endpoints](docs/api-endpoints.md)
 - [Access control](docs/access-control.md) · [Ticket access and routing](docs/ticket-access-and-routing.md) · [Custom fields](docs/custom-fields.md)
-- [Ticket email](docs/ticket-email.md) · [Inbound email](docs/inbound-email.md) · [Guest access](docs/guest-access.md) · [Embedding the widget](docs/embedding-the-widget.md)
+- [Ticket email](docs/ticket-email.md) · [Inbound email](docs/inbound-email.md) · [Agent reply by email](docs/agent-email-replies.md) · [Guest access](docs/guest-access.md) · [Embedding the widget](docs/embedding-the-widget.md)
 - [Embedding the admin](docs/embedding-admin.md) · [Agent panel](docs/agent-panel.md) · [Plugins](docs/plugins.md)
 - [Newsletters](docs/newsletters.md) · [Development](docs/development.md)
 
