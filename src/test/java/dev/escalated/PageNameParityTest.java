@@ -185,6 +185,8 @@ class PageNameParityTest {
           "Escalated/Admin/Settings/TwoFactor",
           "Escalated/Auth/TwoFactorChallenge",
           "Escalated/Admin/Settings/SsoSettings",
+          "Escalated/Admin/Settings/Mcp",
+          "Escalated/Agent/ConnectAiAssistant",
           "Escalated/Plugin/Page",
           "Escalated/Error");
 

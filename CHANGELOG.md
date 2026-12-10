@@ -7,7 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **An MCP server for AI assistants** (docs/mcp.md), off by default. Once an admin turns it on under Admin > Settings > MCP server, agents connect Claude Code, Claude Desktop, Cursor, VS Code or another MCP client on their new "AI assistants" page, with a token of their own. The assistant works as that agent at `POST /escalated/api/v1/mcp` (stateless Streamable HTTP, JSON-RPC 2.0) with seven tools: list and read tickets, search the knowledge base, list canned responses, add internal notes, reply to customers (off unless the admin allows it) and change status, priority or take a ticket (on unless the admin turns it off). Every tool keeps to the agent's ticket visibility and, while roles and permissions is on, the agent's permissions. Tokens made there (kind `mcp`) work on no other API route. Settings live in the settings store with `escalated.mcp.*` as the fallback.
+- `TicketService.addReply` takes an optional metadata map; replies and notes made through MCP record `source: mcp`. Admin > API Tokens and the admin token API show each token's `kind`.
+
 ### Upgrading
+- Migration V32 adds `escalated_api_tokens.kind` and `escalated_replies.metadata`, both nullable. Existing tokens and replies keep `NULL`.
 - **Spring Boot 4.2 is now required.** The library is built against Spring Boot 4.2.0 (Spring Framework 7.1, Spring Security 7.2, Flyway 12.11), and the published POM pins the versions Boot 4.2.0 manages. A host still on Spring Boot 4.1 must upgrade Boot first; see the [Spring Boot 4.2 release notes](https://github.com/spring-projects/spring-boot/wiki/Spring-Boot-4.2-Release-Notes).
 - Behind a reverse proxy, the property these docs point to is now `server.request.header.forwarded.strategy` (Boot 4.2 deprecates `server.forward-headers-strategy`, and its `native` value is now `web-server`). Setting both fails startup.
 

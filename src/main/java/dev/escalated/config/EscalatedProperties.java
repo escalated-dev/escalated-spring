@@ -126,6 +126,7 @@ public class EscalatedProperties {
     private NewslettersProperties newsletters = new NewslettersProperties();
     private UiProperties ui = new UiProperties();
     private ImportsProperties imports = new ImportsProperties();
+    private McpProperties mcp = new McpProperties();
     private PluginsProperties plugins = new PluginsProperties();
     private AccessProperties access = new AccessProperties();
     private SsoProperties sso = new SsoProperties();
@@ -396,6 +397,76 @@ public class EscalatedProperties {
 
         public void setAttachmentMaxKb(int attachmentMaxKb) {
             this.attachmentMaxKb = attachmentMaxKb;
+        }
+    }
+
+    public McpProperties getMcp() {
+        return mcp;
+    }
+
+    public void setMcp(McpProperties mcp) {
+        this.mcp = mcp;
+    }
+
+    /**
+     * {@code escalated.mcp.*}: the MCP server agents connect AI assistants to (docs/mcp.md).
+     * {@code enabled}, {@code allow-customer-replies} and {@code allow-ticket-updates} are the
+     * fallbacks for the admin settings {@code mcp_enabled}, {@code mcp_allow_customer_replies} and
+     * {@code mcp_allow_ticket_updates} until an admin saves them on Admin, Settings, MCP server. Off
+     * by default: until it is on, the endpoint and the agent's connect page answer 404.
+     */
+    public static class McpProperties {
+        private boolean enabled = false;
+        /** Whether assistants may send public replies. */
+        private boolean allowCustomerReplies = false;
+        /** Whether assistants may change status and priority and take tickets. */
+        private boolean allowTicketUpdates = true;
+        /**
+         * Browser origins, besides this server's own, that may call the endpoint (for example
+         * {@code https://claude.ai}). Desktop and command-line clients send no Origin and need none.
+         */
+        private List<String> allowedOrigins = new ArrayList<>();
+        /** Requests per minute for each MCP token. */
+        private int requestsPerMinute = 60;
+
+        public boolean isEnabled() {
+            return enabled;
+        }
+
+        public void setEnabled(boolean enabled) {
+            this.enabled = enabled;
+        }
+
+        public boolean isAllowCustomerReplies() {
+            return allowCustomerReplies;
+        }
+
+        public void setAllowCustomerReplies(boolean allowCustomerReplies) {
+            this.allowCustomerReplies = allowCustomerReplies;
+        }
+
+        public boolean isAllowTicketUpdates() {
+            return allowTicketUpdates;
+        }
+
+        public void setAllowTicketUpdates(boolean allowTicketUpdates) {
+            this.allowTicketUpdates = allowTicketUpdates;
+        }
+
+        public List<String> getAllowedOrigins() {
+            return allowedOrigins;
+        }
+
+        public void setAllowedOrigins(List<String> allowedOrigins) {
+            this.allowedOrigins = allowedOrigins == null ? new ArrayList<>() : allowedOrigins;
+        }
+
+        public int getRequestsPerMinute() {
+            return requestsPerMinute;
+        }
+
+        public void setRequestsPerMinute(int requestsPerMinute) {
+            this.requestsPerMinute = requestsPerMinute;
         }
     }
 

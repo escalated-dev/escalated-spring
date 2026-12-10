@@ -292,7 +292,7 @@ public class AdminPeopleUiPages {
         for (Map<String, Object> token : tokens.list()) {
             Map<String, Object> row = new LinkedHashMap<>();
             for (String key : List.of("id", "name", "user_name", "user_email", "abilities", "last_used_at",
-                    "expires_at", "is_expired", "created_at")) {
+                    "expires_at", "is_expired", "created_at", "kind")) {
                 Object value = token.get(key);
                 row.put(key, value instanceof TemporalAccessor ? value.toString() : value);
             }

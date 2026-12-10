@@ -53,6 +53,10 @@ public class UiRoutes {
         register("escalated.agent.notifications.index", "/agent/notifications");
         register("escalated.agent.notifications.read", "/agent/notifications/{id}/read");
         register("escalated.agent.notifications.read-all", "/agent/notifications/read-all");
+        // Connect an AI assistant over MCP (docs/mcp.md); 404 until an admin turns MCP on.
+        register("escalated.agent.mcp.index", "/agent/ai-assistants");
+        register("escalated.agent.mcp.tokens.store", "/agent/ai-assistants/tokens");
+        register("escalated.agent.mcp.tokens.destroy", "/agent/ai-assistants/tokens/{token}");
         // End Chat on the agent ticket page; Laravel serves it at /admin/chat/{session}/end under this name.
         register("escalated.admin.chat.end", "/agent/chat/{session}/end");
         // Live chat transfer from TicketShow's action bar, from the agent's browser session like End Chat.
@@ -81,6 +85,8 @@ public class UiRoutes {
         // Single sign-on (ADR 2026-10-29-configurable-access-features).
         register("escalated.admin.settings.sso", "/admin/settings/sso");
         register("escalated.admin.settings.sso.update", "/admin/settings/sso");
+        register("escalated.admin.settings.mcp", "/admin/settings/mcp");
+        register("escalated.admin.settings.mcp.update", "/admin/settings/mcp");
         register("escalated.sso.login", "/sso/login");
         register("escalated.admin.settings.public-tickets", "/admin/settings/public-tickets");
         register("escalated.admin.settings.public-tickets.update", "/admin/settings/public-tickets");

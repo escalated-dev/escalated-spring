@@ -180,7 +180,7 @@ Add that to your app's `build.gradle.kts` and set `escalated.enabled=true`. Need
 - [Access control](docs/access-control.md) · [Ticket access and routing](docs/ticket-access-and-routing.md) · [Custom fields](docs/custom-fields.md)
 - [Inbound email](docs/inbound-email.md) · [Guest access](docs/guest-access.md) · [Embedding the widget](docs/embedding-the-widget.md)
 - [Embedding the admin](docs/embedding-admin.md) · [Agent panel](docs/agent-panel.md) · [Plugins](docs/plugins.md)
-- [Newsletters](docs/newsletters.md) · [Development](docs/development.md)
+- [Newsletters](docs/newsletters.md) · [AI assistants (MCP)](docs/mcp.md) · [Development](docs/development.md)
 
 Escalated is also available for [Laravel](https://github.com/escalated-dev/escalated-laravel), [Rails](https://github.com/escalated-dev/escalated-rails), [Django](https://github.com/escalated-dev/escalated-django), [NestJS](https://github.com/escalated-dev/escalated-nestjs), [AdonisJS](https://github.com/escalated-dev/escalated-adonis), [Symfony](https://github.com/escalated-dev/escalated-symfony), [Phoenix](https://github.com/escalated-dev/escalated-phoenix), [Go](https://github.com/escalated-dev/escalated-go), [.NET](https://github.com/escalated-dev/escalated-dotnet), [WordPress](https://github.com/escalated-dev/escalated-wordpress) and [Filament](https://github.com/escalated-dev/escalated-filament). The UI lives in [escalated](https://github.com/escalated-dev/escalated).
 

@@ -9,6 +9,7 @@ import dev.escalated.ui.UiInput;
 import dev.escalated.ui.UiRoutes;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.dao.DataAccessException;
@@ -64,10 +65,26 @@ public class AdminUiController {
     @GetMapping("/settings")
     public Object settings() {
         Map<String, Object> props = new LinkedHashMap<>(pages.settings());
+        props.put("setting_pages", settingPages());
         if (heartbeat != null) {
             props.put("scheduler", heartbeat.status());
         }
         return renderer.render("Escalated/Admin/Settings", props);
+    }
+
+    /** Settings pages of their own, linked from Settings: {@code [{key, label, description, url}]}. */
+    private List<Map<String, Object>> settingPages() {
+        List<Map<String, Object>> settingPages = new java.util.ArrayList<>();
+        if (routes.all().containsKey("escalated.admin.settings.mcp")) {
+            Map<String, Object> mcp = new LinkedHashMap<>();
+            mcp.put("key", "mcp");
+            mcp.put("label", "MCP server");
+            mcp.put("description",
+                    "Let agents connect AI assistants such as Claude, Cursor or VS Code to work tickets as themselves.");
+            mcp.put("url", routes.url("escalated.admin.settings.mcp"));
+            settingPages.add(mcp);
+        }
+        return settingPages;
     }
 
     @PostMapping("/settings")

@@ -33,6 +33,9 @@ public class ApiTokenAuthenticationFilter extends OncePerRequestFilter {
      */
     static final String HOST_AUTH_PATH = "/escalated/api/v1/auth/";
 
+    /** The request attribute holding the id of the token that signed the request in. */
+    public static final String TOKEN_ID_ATTRIBUTE = ApiTokenAuthenticationFilter.class.getName() + ".TOKEN_ID";
+
     private final ApiTokenService apiTokenService;
 
     public ApiTokenAuthenticationFilter(ApiTokenService apiTokenService) {
@@ -41,8 +44,11 @@ public class ApiTokenAuthenticationFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        String path = request.getRequestURI().substring(request.getContextPath().length());
-        return path.startsWith(HOST_AUTH_PATH);
+        return path(request).startsWith(HOST_AUTH_PATH);
+    }
+
+    private static String path(HttpServletRequest request) {
+        return request.getRequestURI().substring(request.getContextPath().length());
     }
 
     @Override
@@ -55,8 +61,9 @@ public class ApiTokenAuthenticationFilter extends OncePerRequestFilter {
                 && !authHeader.startsWith("Bearer " + dev.escalated.services.GuestAccessGrants.PREFIX)) {
             AgentProfile agent;
             String abilities = null;
+            ApiToken apiToken = null;
             try {
-                ApiToken apiToken = apiTokenService.validateToken(authHeader.substring(7));
+                apiToken = apiTokenService.validateToken(authHeader.substring(7));
                 agent = apiToken.getAgent();
                 abilities = apiToken.getAbilities();
             } catch (RuntimeException ex) {
@@ -74,7 +81,18 @@ public class ApiTokenAuthenticationFilter extends OncePerRequestFilter {
                     agent.getEmail(),
                     null,
                     EscalatedAuthorization.authoritiesOf(agent, abilities));
+            // A token made on the "Connect an AI assistant" page works only on the MCP endpoint
+            // (docs/mcp.md), so pasting it into an assistant never opens the rest of the API.
+            if (dev.escalated.mcp.McpSettings.TOKEN_KIND.equals(apiToken.getKind())
+                    && !dev.escalated.mcp.McpSettings.PATH.equals(path(request))) {
+                response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+                response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+                response.getWriter().write("{\"message\": \"This token only works with the MCP endpoint.\"}");
+                return;
+            }
+
             SecurityContextHolder.getContext().setAuthentication(auth);
+            request.setAttribute(TOKEN_ID_ATTRIBUTE, apiToken.getId());
         }
 
         filterChain.doFilter(request, response);
