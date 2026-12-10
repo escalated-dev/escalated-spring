@@ -556,6 +556,17 @@ public class TicketService {
     @Transactional(transactionManager = EscalatedTransactionManagers.ESCALATED)
     public Reply addReply(Long ticketId, String body, String authorName, String authorEmail,
                           String authorType, boolean internal) {
+        return addReply(ticketId, body, authorName, authorEmail, authorType, internal, null);
+    }
+
+    /**
+     * {@link #addReply(Long, String, String, String, String, boolean)} with {@code metadata} stored on
+     * the reply before it is saved, so the reply event's listeners see it (the MCP server records
+     * {@code source: mcp} this way).
+     */
+    @Transactional(transactionManager = EscalatedTransactionManagers.ESCALATED)
+    public Reply addReply(Long ticketId, String body, String authorName, String authorEmail,
+                          String authorType, boolean internal, java.util.Map<String, Object> metadata) {
         Ticket ticket = findById(ticketId);
 
         Reply reply = new Reply();
@@ -566,6 +577,9 @@ public class TicketService {
         reply.setAuthorType(authorType);
         reply.setInternal(internal);
         reply.setEmailMessageId("<" + UUID.randomUUID() + "@escalated>");
+        if (metadata != null && !metadata.isEmpty()) {
+            reply.setMetadata(new java.util.LinkedHashMap<>(metadata));
+        }
 
         Reply saved = replyRepository.save(reply);
 

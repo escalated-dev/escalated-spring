@@ -61,6 +61,15 @@ public class Reply extends BaseEntity {
     @Column(name = "email_message_id")
     private String emailMessageId;
 
+    /**
+     * Where the reply came from and similar facts the application records, as JSON; replies and notes
+     * made through the MCP server carry {@code source: mcp}. Not serialised with the reply.
+     */
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @Column(name = "metadata", columnDefinition = "TEXT")
+    @jakarta.persistence.Convert(converter = JsonMetadataConverter.class)
+    private java.util.Map<String, Object> metadata;
+
     @OneToMany(mappedBy = "reply", cascade = CascadeType.ALL, orphanRemoval = true)
     @org.hibernate.annotations.Filter(
             name = "escalatedTicketAccess",
@@ -139,6 +148,15 @@ public class Reply extends BaseEntity {
 
     public void setEmailMessageId(String emailMessageId) {
         this.emailMessageId = emailMessageId;
+    }
+
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public java.util.Map<String, Object> getMetadata() {
+        return metadata;
+    }
+
+    public void setMetadata(java.util.Map<String, Object> metadata) {
+        this.metadata = metadata;
     }
 
     public List<Attachment> getAttachments() {
