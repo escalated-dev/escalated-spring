@@ -1,5 +1,6 @@
 package dev.escalated.ui;
 
+import dev.escalated.config.EscalatedProperties;
 import dev.escalated.config.EscalatedTransactionManagers;
 import dev.escalated.models.Department;
 import dev.escalated.models.Tag;
@@ -13,6 +14,8 @@ import dev.escalated.repositories.WorkflowLogRepository;
 import dev.escalated.repositories.WorkflowRepository;
 import dev.escalated.services.SettingsService;
 import dev.escalated.services.ValidationFailedException;
+import dev.escalated.services.email.InboundEmailSettings;
+import dev.escalated.services.email.InboundEmailSettings.ReplyKind;
 import dev.escalated.widget.WidgetOrigins;
 import jakarta.persistence.EntityNotFoundException;
 import java.util.ArrayList;
@@ -45,8 +48,18 @@ public class AdminUiPages {
             "allow_customer_close", "show_powered_by",
             "widget_color", "widget_position", "widget_greeting", WidgetOrigins.SETTING, "two_factor_required");
 
-    private static final Set<String> BOOLEAN_SETTINGS = Set.of("allow_customer_close", "show_powered_by", "two_factor_required");
+    private static final Set<String> BOOLEAN_SETTINGS = Set.of("allow_customer_close", "show_powered_by", "two_factor_required",
+            InboundEmailSettings.AGENT_REPLIES_ENABLED, InboundEmailSettings.AGENT_REPLIES_REQUIRE_AUTHENTICATION,
+            InboundEmailSettings.AGENT_REPLIES_NOTIFY_ON_REJECTION, InboundEmailSettings.STRIP_QUOTED_REQUESTER_REPLIES);
     private static final Pattern HEX_COLOR = Pattern.compile("^#[0-9A-Fa-f]{6}$");
+    private static final Pattern DOMAIN_NAME =
+            Pattern.compile("^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z0-9-]{2,63}$");
+    private static final Pattern AUTHSERV_ID = Pattern.compile("^[a-z0-9](?:[a-z0-9._-]{0,251}[a-z0-9])?$");
+
+    /** Shown in the Replies by Email section while the options cannot work. */
+    public static final String AGENT_REPLIES_NOTICE = "Replies by email need an inbound secret. Set "
+            + "escalated.email.inbound-secret in the application configuration to receive email and to turn "
+            + "these options on here.";
 
     private final SettingsService settings;
     private final DepartmentRepository departments;
@@ -54,6 +67,7 @@ public class AdminUiPages {
     private final TicketRepository tickets;
     private final WorkflowLogRepository workflowLogs;
     private final WorkflowRepository workflowRepository;
+    private InboundEmailSettings replySettings;
 
     /** How many executions the Logs page shows, newest first (Laravel's {@code LOGS_LIMIT}). */
     public static final int LOGS_LIMIT = 100;
@@ -67,6 +81,33 @@ public class AdminUiPages {
         this.tickets = tickets;
         this.workflowLogs = workflowLogs;
         this.workflowRepository = workflowRepository;
+    }
+
+    /** The reply-by-email options (docs/agent-email-replies.md); without them the page does not offer them. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setReplySettings(InboundEmailSettings replySettings) {
+        this.replySettings = replySettings;
+    }
+
+    /**
+     * Whether inbound email can work, so its options mean something: the webhook and the reply
+     * addresses both need {@code escalated.email.inbound-secret}.
+     */
+    private boolean inboundReady() {
+        return replySettings != null && !replySettings.inboundSecret().isEmpty();
+    }
+
+    /**
+     * The {@code supported_settings} prop: {@link #SUPPORTED_SETTINGS}, and the reply-by-email
+     * options while an inbound secret is set.
+     */
+    public List<String> supportedSettings() {
+        List<String> keys = new ArrayList<>(SUPPORTED_SETTINGS);
+        if (inboundReady()) {
+            keys.addAll(InboundEmailSettings.AGENT_REPLY_KEYS);
+            keys.addAll(InboundEmailSettings.REPLY_HANDLING_KEYS);
+        }
+        return keys;
     }
 
     /** Tickets carrying the tag, by query: Hibernate cannot load a filtered tag's ticket collection. */
@@ -89,10 +130,26 @@ public class AdminUiPages {
         values.put("widget_greeting", settings.getOrDefault("widget_greeting", "Hi there! How can we help?"));
         values.put(WidgetOrigins.SETTING, settings.getOrDefault(WidgetOrigins.SETTING, ""));
         values.put("two_factor_required", bool("two_factor_required", false));
+        if (inboundReady()) {
+            values.put(InboundEmailSettings.AGENT_REPLIES_ENABLED, replySettings.agentRepliesEnabled());
+            values.put(InboundEmailSettings.AGENT_REPLIES_REQUIRE_AUTHENTICATION,
+                    replySettings.agentRepliesRequireAuthentication());
+            values.put(InboundEmailSettings.AGENT_REPLIES_ALLOWED_DOMAINS,
+                    String.join(", ", replySettings.agentRepliesAllowedDomains()));
+            values.put(InboundEmailSettings.AGENT_REPLIES_NOTIFY_ON_REJECTION,
+                    replySettings.agentRepliesNotifyOnRejection());
+            values.put(InboundEmailSettings.AGENT_REPLIES_TRUSTED_AUTHSERV_IDS,
+                    String.join(", ", replySettings.trustedAuthservIds()));
+            values.put(InboundEmailSettings.REOPEN_ON_REQUESTER_REPLY, replySettings.reopenOnReply(ReplyKind.REQUESTER));
+            values.put(InboundEmailSettings.REOPEN_ON_AGENT_REPLY, replySettings.reopenOnReply(ReplyKind.AGENT));
+            values.put(InboundEmailSettings.STRIP_QUOTED_REQUESTER_REPLIES, replySettings.stripQuotedRequesterReplies());
+        }
 
         Map<String, Object> props = new LinkedHashMap<>();
         props.put("settings", values);
-        props.put("supported_settings", SUPPORTED_SETTINGS);
+        props.put("supported_settings", supportedSettings());
+        // Why the Replies by Email options are missing (shared page, escalated #282).
+        props.put("agent_replies_notice", replySettings == null || inboundReady() ? null : AGENT_REPLIES_NOTICE);
         return props;
     }
 
@@ -101,7 +158,7 @@ public class AdminUiPages {
     public void saveSettings(UiInput input) {
         Map<String, List<String>> errors = new LinkedHashMap<>();
         Map<String, String> save = new LinkedHashMap<>();
-        for (String key : SUPPORTED_SETTINGS) {
+        for (String key : supportedSettings()) {
             if (!input.has(key)) {
                 continue;
             }
@@ -122,6 +179,21 @@ public class AdminUiPages {
             } else if (WidgetOrigins.SETTING.equals(key) && !WidgetOrigins.invalidEntries(value).isEmpty()) {
                 errors.put(key, List.of("Not an origin such as https://shop.example.com: "
                         + String.join(", ", WidgetOrigins.invalidEntries(value))));
+            } else if (InboundEmailSettings.REOPEN_ON_REQUESTER_REPLY.equals(key)
+                    || InboundEmailSettings.REOPEN_ON_AGENT_REPLY.equals(key)) {
+                if (InboundEmailSettings.isReopenMode(value)) {
+                    save.put(key, value);
+                } else {
+                    errors.put(key, List.of("The selected " + key.replace('_', ' ') + " is invalid."));
+                }
+            } else if (InboundEmailSettings.AGENT_REPLIES_ALLOWED_DOMAINS.equals(key)
+                    || InboundEmailSettings.AGENT_REPLIES_TRUSTED_AUTHSERV_IDS.equals(key)) {
+                String error = listError(key, value);
+                if (error != null) {
+                    errors.put(key, List.of(error));
+                } else {
+                    save.put(key, String.join(", ", InboundEmailSettings.parseList(value)));
+                }
             } else {
                 save.put(key, value);
             }
@@ -129,7 +201,27 @@ public class AdminUiPages {
         if (!errors.isEmpty()) {
             throw new ValidationFailedException(errors);
         }
-        save.forEach((key, value) -> settings.set(key, value, "general"));
+        save.forEach((key, value) -> settings.set(key, value, groupOf(key)));
+    }
+
+    private static String groupOf(String key) {
+        return InboundEmailSettings.AGENT_REPLY_KEYS.contains(key) || InboundEmailSettings.REPLY_HANDLING_KEYS.contains(key)
+                ? InboundEmailSettings.GROUP
+                : "general";
+    }
+
+    /** What is wrong with an allowed-domains or trusted-servers list, or null. */
+    private static String listError(String key, String value) {
+        if (value.length() > 2000) {
+            return "The " + key.replace('_', ' ') + " field must not be greater than 2000 characters.";
+        }
+        boolean domains = InboundEmailSettings.AGENT_REPLIES_ALLOWED_DOMAINS.equals(key);
+        for (String item : InboundEmailSettings.parseList(value)) {
+            if (!(domains ? DOMAIN_NAME : AUTHSERV_ID).matcher(item).matches()) {
+                return domains ? "\"" + item + "\" is not a domain name." : "\"" + item + "\" is not a mail server name.";
+            }
+        }
+        return null;
     }
 
     // ── Workflow logs ───────────────────────────────────────────────────
