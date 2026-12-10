@@ -99,6 +99,13 @@ public class InboundEmailController {
         response.put("ticketId", result.ticketId());
         response.put("replyId", result.replyId());
         response.put("pendingAttachmentDownloads", result.pendingAttachmentDownloads());
+        if (result.reason() != null) {
+            // An agent's emailed reply that was refused (docs/agent-email-replies.md).
+            response.put("reason", result.reason());
+        }
+        if (result.internalNote()) {
+            response.put("internalNote", true);
+        }
         return ResponseEntity.accepted().body(response);
     }
 
