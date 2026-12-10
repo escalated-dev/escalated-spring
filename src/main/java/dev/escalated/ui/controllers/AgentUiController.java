@@ -64,6 +64,9 @@ public class AgentUiController extends TicketWritesController {
     @Autowired
     private dev.escalated.security.EscalatedAuthorization authorization;
 
+    @Autowired
+    private dev.escalated.services.ai.AiSettings aiSettings;
+
     public AgentUiController(
             EscalatedUiRenderer renderer,
             Inertia inertia,
@@ -143,6 +146,8 @@ public class AgentUiController extends TicketWritesController {
         }
         props.put("queue", queue.prop());
         props.put("inbox", inbox.inbox(agentId, queue));
+        // AI assist (docs/ai-assist.md): which buttons the page shows, or null while it is off.
+        props.put("ai", aiSettings.agentProps());
         return renderer.render("Escalated/Agent/TicketShow", props);
     }
 

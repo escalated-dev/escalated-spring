@@ -126,6 +126,7 @@ public class EscalatedProperties {
     private NewslettersProperties newsletters = new NewslettersProperties();
     private UiProperties ui = new UiProperties();
     private ImportsProperties imports = new ImportsProperties();
+    private AiProperties ai = new AiProperties();
     private PluginsProperties plugins = new PluginsProperties();
     private AccessProperties access = new AccessProperties();
     private SsoProperties sso = new SsoProperties();
@@ -396,6 +397,191 @@ public class EscalatedProperties {
 
         public void setAttachmentMaxKb(int attachmentMaxKb) {
             this.attachmentMaxKb = attachmentMaxKb;
+        }
+    }
+
+    public AiProperties getAi() {
+        return ai;
+    }
+
+    public void setAi(AiProperties ai) {
+        this.ai = ai;
+    }
+
+    /**
+     * {@code escalated.ai.*}: AI assist (docs/ai-assist.md). Each value but {@code timeout},
+     * {@code max-context-characters} and {@code app-url} is the fallback for the admin setting of
+     * the same name ({@code ai_enabled}, {@code ai_requests_per_minute}...) until an admin saves
+     * one on Admin, Settings, AI assist. Off by default: until it is on, no request leaves the
+     * server and the agent AI routes answer 404.
+     */
+    public static class AiProperties {
+        private boolean enabled = false;
+        private Long defaultConnectionId;
+        private boolean featureSuggestReply = true;
+        private boolean featureSummarize = true;
+        private boolean featureRewrite = true;
+        /** Added to every prompt: tone, company facts, sign-off rules. */
+        private String instructions = "";
+        private boolean includeInternalNotes = false;
+        private boolean includeCustomerEmail = false;
+        /** Up to 3 matching published articles in the suggest-reply context. */
+        private boolean knowledgeBase = true;
+        private int maxOutputTokens = 800;
+        private double temperature = 0.3;
+        /** Per agent. */
+        private int requestsPerMinute = 10;
+        /** Keep the prompt and answer of each request in the usage log, encrypted. */
+        private boolean logContent = false;
+        /** Seconds to wait for the provider. Configuration only. */
+        private int timeout = 60;
+        /** Ticket text sent to the provider; the oldest messages are dropped first. Configuration only. */
+        private int maxContextCharacters = 24000;
+        /**
+         * The help desk's public URL, sent to OpenRouter as {@code HTTP-Referer}. Blank: the URL the
+         * agent's request came in on.
+         */
+        private String appUrl = "";
+        /**
+         * The help desk's name: named in the system prompt and sent to OpenRouter as {@code X-Title}.
+         * Blank: {@code spring.application.name}, then none (OpenRouter gets "Escalated").
+         */
+        private String appName = "";
+
+        public boolean isEnabled() {
+            return enabled;
+        }
+
+        public void setEnabled(boolean enabled) {
+            this.enabled = enabled;
+        }
+
+        public Long getDefaultConnectionId() {
+            return defaultConnectionId;
+        }
+
+        public void setDefaultConnectionId(Long defaultConnectionId) {
+            this.defaultConnectionId = defaultConnectionId;
+        }
+
+        public boolean isFeatureSuggestReply() {
+            return featureSuggestReply;
+        }
+
+        public void setFeatureSuggestReply(boolean featureSuggestReply) {
+            this.featureSuggestReply = featureSuggestReply;
+        }
+
+        public boolean isFeatureSummarize() {
+            return featureSummarize;
+        }
+
+        public void setFeatureSummarize(boolean featureSummarize) {
+            this.featureSummarize = featureSummarize;
+        }
+
+        public boolean isFeatureRewrite() {
+            return featureRewrite;
+        }
+
+        public void setFeatureRewrite(boolean featureRewrite) {
+            this.featureRewrite = featureRewrite;
+        }
+
+        public String getInstructions() {
+            return instructions;
+        }
+
+        public void setInstructions(String instructions) {
+            this.instructions = instructions == null ? "" : instructions;
+        }
+
+        public boolean isIncludeInternalNotes() {
+            return includeInternalNotes;
+        }
+
+        public void setIncludeInternalNotes(boolean includeInternalNotes) {
+            this.includeInternalNotes = includeInternalNotes;
+        }
+
+        public boolean isIncludeCustomerEmail() {
+            return includeCustomerEmail;
+        }
+
+        public void setIncludeCustomerEmail(boolean includeCustomerEmail) {
+            this.includeCustomerEmail = includeCustomerEmail;
+        }
+
+        public boolean isKnowledgeBase() {
+            return knowledgeBase;
+        }
+
+        public void setKnowledgeBase(boolean knowledgeBase) {
+            this.knowledgeBase = knowledgeBase;
+        }
+
+        public int getMaxOutputTokens() {
+            return maxOutputTokens;
+        }
+
+        public void setMaxOutputTokens(int maxOutputTokens) {
+            this.maxOutputTokens = maxOutputTokens;
+        }
+
+        public double getTemperature() {
+            return temperature;
+        }
+
+        public void setTemperature(double temperature) {
+            this.temperature = temperature;
+        }
+
+        public int getRequestsPerMinute() {
+            return requestsPerMinute;
+        }
+
+        public void setRequestsPerMinute(int requestsPerMinute) {
+            this.requestsPerMinute = requestsPerMinute;
+        }
+
+        public boolean isLogContent() {
+            return logContent;
+        }
+
+        public void setLogContent(boolean logContent) {
+            this.logContent = logContent;
+        }
+
+        public int getTimeout() {
+            return timeout;
+        }
+
+        public void setTimeout(int timeout) {
+            this.timeout = timeout;
+        }
+
+        public int getMaxContextCharacters() {
+            return maxContextCharacters;
+        }
+
+        public void setMaxContextCharacters(int maxContextCharacters) {
+            this.maxContextCharacters = maxContextCharacters;
+        }
+
+        public String getAppUrl() {
+            return appUrl;
+        }
+
+        public void setAppUrl(String appUrl) {
+            this.appUrl = appUrl == null ? "" : appUrl;
+        }
+
+        public String getAppName() {
+            return appName;
+        }
+
+        public void setAppName(String appName) {
+            this.appName = appName == null ? "" : appName;
         }
     }
 
