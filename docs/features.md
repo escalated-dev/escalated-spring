@@ -18,7 +18,7 @@
 14. **Ticket Merging & Linking** -- Merge duplicate tickets and link related ones
 15. **Ticket Splitting** -- Split complex tickets into separate issues
 16. **Ticket Snooze** -- Snooze tickets with automatic wake-up via `@Scheduled`
-17. **Email Threading** -- Branded HTML email templates via Thymeleaf with proper Message-ID threading
+17. **Email Threading** -- Branded HTML email templates via Thymeleaf with proper Message-ID threading. Agents and requesters can be emailed about new tickets, replies, assignment and status changes, one message per person, off until switched on ([ticket email](ticket-email.md))
 18. **Saved Views** -- Custom filtered/sorted ticket views per agent
 19. **Widget API** -- Public REST endpoints for embedding a support widget
 20. **Real-time Broadcasting** -- WebSocket via STOMP/SockJS (opt-in)

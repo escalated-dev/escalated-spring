@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Ticket email to agents and requesters** ([docs/ticket-email.md](docs/ticket-email.md)), after escalated-laravel's notifications and with its recipients. New ticket: the requester, and the assignee when it starts assigned. Public reply: an agent's or the system's reply goes to the requester; the assignee and followers get replies they did not write. Assignment: the new assignee, unless they assigned themselves. Status change: the requester and followers. Internal notes are never emailed, and nobody is emailed about their own action. Each recipient gets a message of their own with the ticket's `Message-ID` / `In-Reply-To` / `References` and, with `escalated.email.inbound-secret` set, the signed Reply-To (`reply+{id}.{hmac8}@domain`), built per recipient by the new `EmailService.replyToFor(ticketId, recipient)`. Mail is sent after commit on Spring's task executor.
+- **Settings:** `notify_agents_by_email` and `notify_requesters_by_email` (default off), with `escalated.email.notify-agents-by-email` / `escalated.email.notify-requesters-by-email` as the fallback. `Escalated/Admin/Settings/EmailSettings` gets `notifyAgentsByEmail` and `notifyRequestersByEmail` props and saves the fields when posted. New optional `escalated.email.from-address` and `escalated.email.app-url` (ticket links).
+- **Mailgun inbound** keeps every header from `message-headers` in `InboundMessage.headers()` (first value wins), so `Authentication-Results` is available to later checks.
+
 ### Upgrading
 - **Spring Boot 4.2 is now required.** The library is built against Spring Boot 4.2.0 (Spring Framework 7.1, Spring Security 7.2, Flyway 12.11), and the published POM pins the versions Boot 4.2.0 manages. A host still on Spring Boot 4.1 must upgrade Boot first; see the [Spring Boot 4.2 release notes](https://github.com/spring-projects/spring-boot/wiki/Spring-Boot-4.2-Release-Notes).
 - Behind a reverse proxy, the property these docs point to is now `server.request.header.forwarded.strategy` (Boot 4.2 deprecates `server.forward-headers-strategy`, and its `native` value is now `web-server`). Setting both fails startup.

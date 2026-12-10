@@ -18,4 +18,8 @@ A matched message becomes a reply only when its `From` address is the ticket's r
 
 `From` can still be forged, so also have your inbound provider enforce SPF, DKIM and DMARC.
 
+The parsed message keeps the provider's headers in `InboundMessage.headers()`. For Mailgun that is every header in its `message-headers` field (a repeated header keeps its first value, the one the receiving server added), plus `Message-ID`, `In-Reply-To` and `References` from the top-level fields.
+
+The emails that carry the signed Reply-To are described in [ticket email](ticket-email.md).
+
 See the [inbound email docs](https://docs.escalated.dev/inbound-email) for provider setup, the response shape, and a ready-to-paste curl test recipe.

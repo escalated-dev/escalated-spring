@@ -291,6 +291,41 @@ class AdminSettingsSubPagesInertiaTest {
     }
 
     @Test
+    void emailSettingsShowAndSaveTheTicketEmailSwitches() throws Exception {
+        settings.delete("notify_agents_by_email");
+        settings.delete("notify_requesters_by_email");
+        try {
+            JsonNode page = inertia(get("/escalated/admin/settings/email"), null).get("props");
+            assertThat(page.get("notifyAgentsByEmail").asBoolean()).isFalse();
+            assertThat(page.get("notifyRequestersByEmail").asBoolean()).isFalse();
+
+            MockHttpSession session = new MockHttpSession();
+            save(post("/escalated/admin/settings/email"), session,
+                    "{\"addresses\":[],\"notify_agents_by_email\":true,\"notify_requesters_by_email\":\"0\"}",
+                    "/escalated/admin/settings/email");
+            JsonNode after = inertia(get("/escalated/admin/settings/email"), session).get("props");
+            assertThat(after.get("notifyAgentsByEmail").asBoolean()).isTrue();
+            assertThat(after.get("notifyRequestersByEmail").asBoolean()).isFalse();
+            assertThat(settings.get("notify_agents_by_email")).contains("1");
+
+            // Today's shared page posts neither switch: they stay as they are.
+            save(post("/escalated/admin/settings/email"), session, "{\"addresses\":[]}",
+                    "/escalated/admin/settings/email");
+            assertThat(settings.get("notify_agents_by_email")).contains("1");
+            assertThat(settings.get("notify_requesters_by_email")).contains("0");
+
+            save(post("/escalated/admin/settings/email"), session,
+                    "{\"addresses\":[],\"notify_agents_by_email\":\"sometimes\"}", "/escalated/admin/settings/email");
+            assertThat(fieldNames(inertia(get("/escalated/admin/settings/email"), session).get("props").get("errors")))
+                    .contains("notify_agents_by_email");
+            assertThat(settings.get("notify_agents_by_email")).contains("1");
+        } finally {
+            settings.delete("notify_agents_by_email");
+            settings.delete("notify_requesters_by_email");
+        }
+    }
+
+    @Test
     void publicTicketsRendersAcceptsPostAndPutAndValidates() throws Exception {
         settings.set("guest_policy_mode", "unassigned", "public_tickets");
         settings.set("guest_policy_user_id", "", "public_tickets");

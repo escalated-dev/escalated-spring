@@ -1268,6 +1268,27 @@ public class EscalatedProperties {
         private String domain = "localhost";
         private String inboundSecret = "";
 
+        /**
+         * Email agents about ticket activity (docs/ticket-email.md). Off by default; the
+         * {@code notify_agents_by_email} setting wins once an admin saves it.
+         */
+        private boolean notifyAgentsByEmail = false;
+
+        /**
+         * Email requesters about ticket activity. Off by default; the
+         * {@code notify_requesters_by_email} setting wins once saved.
+         */
+        private boolean notifyRequestersByEmail = false;
+
+        /** The From address of ticket email. Blank leaves it to the mail session ({@code mail.from}). */
+        private String fromAddress = "";
+
+        /**
+         * This install's public base URL (for example {@code https://support.example.com}), used for
+         * the ticket links in ticket email. Blank leaves the links out.
+         */
+        private String appUrl = "";
+
         public String getDomain() {
             return domain;
         }
@@ -1282,6 +1303,38 @@ public class EscalatedProperties {
 
         public void setInboundSecret(String inboundSecret) {
             this.inboundSecret = inboundSecret;
+        }
+
+        public boolean isNotifyAgentsByEmail() {
+            return notifyAgentsByEmail;
+        }
+
+        public void setNotifyAgentsByEmail(boolean notifyAgentsByEmail) {
+            this.notifyAgentsByEmail = notifyAgentsByEmail;
+        }
+
+        public boolean isNotifyRequestersByEmail() {
+            return notifyRequestersByEmail;
+        }
+
+        public void setNotifyRequestersByEmail(boolean notifyRequestersByEmail) {
+            this.notifyRequestersByEmail = notifyRequestersByEmail;
+        }
+
+        public String getFromAddress() {
+            return fromAddress;
+        }
+
+        public void setFromAddress(String fromAddress) {
+            this.fromAddress = fromAddress;
+        }
+
+        public String getAppUrl() {
+            return appUrl;
+        }
+
+        public void setAppUrl(String appUrl) {
+            this.appUrl = appUrl;
         }
     }
 
