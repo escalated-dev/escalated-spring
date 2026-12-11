@@ -50,6 +50,9 @@ public class UiRoutes {
         register("escalated.agent.tickets.unread", "/agent/tickets/{ticket}/unread");
         register("escalated.agent.status", "/agent/status");
         register("escalated.agent.kb.search", "/agent/kb/search");
+        register("escalated.agent.ai.rewrite", "/agent/ai/rewrite");
+        register("escalated.agent.tickets.ai.suggest-reply", "/agent/tickets/{ticket}/ai/suggest-reply");
+        register("escalated.agent.tickets.ai.summarize", "/agent/tickets/{ticket}/ai/summarize");
         register("escalated.agent.notifications.index", "/agent/notifications");
         register("escalated.agent.notifications.read", "/agent/notifications/{id}/read");
         register("escalated.agent.notifications.read-all", "/agent/notifications/read-all");
@@ -85,6 +88,14 @@ public class UiRoutes {
         // Single sign-on (ADR 2026-10-29-configurable-access-features).
         register("escalated.admin.settings.sso", "/admin/settings/sso");
         register("escalated.admin.settings.sso.update", "/admin/settings/sso");
+        register("escalated.admin.settings.ai", "/admin/settings/ai");
+        register("escalated.admin.settings.ai.update", "/admin/settings/ai");
+        register("escalated.admin.settings.ai.usage", "/admin/settings/ai/usage");
+        register("escalated.admin.settings.ai.test", "/admin/settings/ai/test");
+        register("escalated.admin.settings.ai.models", "/admin/settings/ai/models");
+        register("escalated.admin.settings.ai.connections.store", "/admin/settings/ai/connections");
+        register("escalated.admin.settings.ai.connections.update", "/admin/settings/ai/connections/{connection}");
+        register("escalated.admin.settings.ai.connections.destroy", "/admin/settings/ai/connections/{connection}");
         register("escalated.admin.settings.mcp", "/admin/settings/mcp");
         register("escalated.admin.settings.mcp.update", "/admin/settings/mcp");
         register("escalated.sso.login", "/sso/login");
