@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.escalated.services.DataRetentionService;
 import dev.escalated.services.SettingsService;
 import dev.escalated.services.ValidationFailedException;
+import dev.escalated.services.email.TicketMailSettings;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -40,10 +41,13 @@ public class AdminSettingsSubPages {
 
     private final SettingsService settings;
     private final DataRetentionService retention;
+    private final TicketMailSettings ticketMail;
 
-    public AdminSettingsSubPages(SettingsService settings, DataRetentionService retention) {
+    public AdminSettingsSubPages(SettingsService settings, DataRetentionService retention,
+                                 TicketMailSettings ticketMail) {
         this.settings = settings;
         this.retention = retention;
+        this.ticketMail = ticketMail;
     }
 
     private String setting(String key, String fallback) {
@@ -220,6 +224,9 @@ public class AdminSettingsSubPages {
         Map<String, Object> props = new LinkedHashMap<>();
         props.put("addresses", addresses());
         props.put("defaultReplyAddress", settings.getOrDefault("default_reply_address", ""));
+        // Ticket email switches (docs/ticket-email.md): the saved setting, else the configuration.
+        props.put("notifyAgentsByEmail", ticketMail.notifyAgents());
+        props.put("notifyRequestersByEmail", ticketMail.notifyRequesters());
         return props;
     }
 
@@ -279,6 +286,9 @@ public class AdminSettingsSubPages {
         } else if (reply != null && !isEmail(reply)) {
             errors.put("default_reply_address", List.of("The default reply address field must be a valid email address."));
         }
+        Boolean notifyAgents = emailSwitch(input, TicketMailSettings.NOTIFY_AGENTS, "notify agents by email", errors);
+        Boolean notifyRequesters =
+                emailSwitch(input, TicketMailSettings.NOTIFY_REQUESTERS, "notify requesters by email", errors);
         fail(errors);
         try {
             settings.set("email_addresses", JSON.writeValueAsString(addresses), "email");
@@ -288,6 +298,25 @@ public class AdminSettingsSubPages {
         if (reply != null) {
             settings.set("default_reply_address", reply, "email");
         }
+        // A form that leaves a switch out (the shared page before it shows them) changes nothing.
+        if (notifyAgents != null) {
+            ticketMail.save(TicketMailSettings.NOTIFY_AGENTS, notifyAgents);
+        }
+        if (notifyRequesters != null) {
+            ticketMail.save(TicketMailSettings.NOTIFY_REQUESTERS, notifyRequesters);
+        }
+    }
+
+    /** A posted on/off switch: null when the form left it out, an error when it is neither. */
+    private static Boolean emailSwitch(UiInput input, String key, String label, Map<String, List<String>> errors) {
+        if (!input.has(key)) {
+            return null;
+        }
+        Boolean value = TicketMailSettings.parse(input.raw(key));
+        if (value == null) {
+            errors.put(key, List.of("The " + label + " field must be true or false."));
+        }
+        return value;
     }
 
     // ── Public tickets (guest policy) ───────────────────────────────────

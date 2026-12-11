@@ -3,6 +3,7 @@ package dev.escalated.services.email.inbound;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
@@ -110,5 +111,53 @@ class MailgunInboundParserTest {
         InboundMessage m = new MailgunInboundParser().parse(data);
 
         assertThat(m.fromName()).isEqualTo("Jane Doe");
+    }
+
+    @Test
+    void keepsEveryHeaderFromMessageHeaders() {
+        Map<String, Object> data = sampleFormData();
+        data.put("message-headers", "[[\"Received\", \"by mx.mailgun.org\"],"
+                + "[\"Authentication-Results\", \"mx.mailgun.org; dkim=pass header.d=example.com; spf=pass\"],"
+                + "[\"Received\", \"by mail.client\"],"
+                + "[\"Authentication-Results\", \"relay.example; dkim=fail\"],"
+                + "[\"Message-Id\", \"<other@mail.client>\"],"
+                + "[\"X-Custom\", \"kept\"]]");
+
+        InboundMessage m = new MailgunInboundParser().parse(data);
+
+        // The first of a repeated header is the one the receiving server added.
+        assertThat(m.headers()).containsEntry("Authentication-Results",
+                "mx.mailgun.org; dkim=pass header.d=example.com; spf=pass");
+        assertThat(m.headers()).containsEntry("Received", "by mx.mailgun.org");
+        assertThat(m.headers()).containsEntry("X-Custom", "kept");
+        // The threading headers still come from the top-level fields, under the same names.
+        assertThat(m.headers()).containsEntry("Message-ID", "<mailgun-incoming@mail.client>");
+        assertThat(m.headers()).doesNotContainKey("Message-Id");
+        assertThat(m.headers()).containsEntry("In-Reply-To", "<ticket-42@support.example.com>");
+        assertThat(m.inReplyTo()).isEqualTo("<ticket-42@support.example.com>");
+    }
+
+    @Test
+    void acceptsMessageHeadersAsAList() {
+        Map<String, Object> data = sampleFormData();
+        data.put("message-headers", List.of(
+                List.of("Authentication-Results", "mx.mailgun.org; dmarc=pass"),
+                List.of("broken"),
+                List.of("", "no name")));
+
+        InboundMessage m = new MailgunInboundParser().parse(data);
+
+        assertThat(m.headers()).containsEntry("Authentication-Results", "mx.mailgun.org; dmarc=pass");
+        assertThat(m.headers()).doesNotContainKey("");
+    }
+
+    @Test
+    void ignoresMalformedMessageHeaders() {
+        Map<String, Object> data = sampleFormData();
+        data.put("message-headers", "not json");
+
+        InboundMessage m = new MailgunInboundParser().parse(data);
+
+        assertThat(m.headers()).containsOnlyKeys("Message-ID", "In-Reply-To", "References");
     }
 }
