@@ -232,6 +232,10 @@ public final class RoutePermissions {
         map.add(e("POST", G + "/ai/rewrite", VIEW));
         map.add(e("*", G + "/notifications", List.of()));
         map.add(e("*", G + "/notifications/**", List.of()));
+        // Connect an AI assistant (docs/mcp.md): the agent's own MCP tokens; each tool checks its own
+        // permissions when it is called.
+        map.add(e("*", G + "/ai-assistants", List.of()));
+        map.add(e("*", G + "/ai-assistants/**", List.of()));
         map.add(e("POST", STAFF + "/tickets/*/macro", "macro.view", "ticket.edit"));
         map.add(e("POST", STAFF + "/tickets/*/reply", "reply.create"));
         map.add(e("POST", STAFF + "/tickets/*/note", "reply.create_internal"));

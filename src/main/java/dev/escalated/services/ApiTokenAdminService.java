@@ -161,6 +161,8 @@ public class ApiTokenAdminService {
         view.put("expires_at", token.getExpiresAt());
         view.put("is_expired", token.isExpired());
         view.put("created_at", token.getCreatedAt());
+        // null for a staff API token, "mcp" for one made on the Connect an AI assistant page.
+        view.put("kind", token.getKind());
         return view;
     }
 

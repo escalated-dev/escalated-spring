@@ -8,6 +8,8 @@ import org.springframework.beans.factory.ListableBeanFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.security.web.access.intercept.AuthorizationFilter;
 
+import dev.escalated.mcp.McpEndpointGuard;
+import dev.escalated.mcp.McpSettings;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -164,6 +166,32 @@ public class EscalatedSecurityConfig {
                 .csrf(csrf -> csrf.disable())
                 .addFilterBefore(apiTokenFilter, UsernamePasswordAuthenticationFilter.class)
                 .authorizeHttpRequests(auth -> auth.anyRequest().access(authorization.admin()));
+        return http.build();
+    }
+
+    /**
+     * The MCP endpoint (docs/mcp.md). Its own chain so that its guard runs first: 404 until an admin
+     * turns MCP on, the Origin check, and a Bearer challenge on 401. Then the token, which must belong
+     * to an agent, and the agent's ticket visibility for everything the tools read and write.
+     */
+    @Bean
+    @Order(0)
+    public SecurityFilterChain escalatedMcpSecurityFilterChain(HttpSecurity http, McpSettings mcpSettings)
+            throws Exception {
+        access(http).securityMatcher(McpSettings.PATH)
+                .csrf(csrf -> csrf.disable())
+                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .addFilterAfter(new McpEndpointGuard(mcpSettings),
+                        org.springframework.security.web.context.SecurityContextHolderFilter.class)
+                .addFilterBefore(apiTokenFilter, UsernamePasswordAuthenticationFilter.class)
+                .addFilterBefore(ticketVisibilityFilter,
+                        org.springframework.security.web.access.intercept.AuthorizationFilter.class)
+                .exceptionHandling(exceptions -> exceptions.authenticationEntryPoint((request, response, failure) -> {
+                    response.setStatus(jakarta.servlet.http.HttpServletResponse.SC_UNAUTHORIZED);
+                    response.setContentType(org.springframework.http.MediaType.APPLICATION_JSON_VALUE);
+                    response.getWriter().write("{\"message\":\"Unauthenticated.\"}");
+                }))
+                .authorizeHttpRequests(auth -> auth.anyRequest().access(authorization.agent()));
         return http.build();
     }
 

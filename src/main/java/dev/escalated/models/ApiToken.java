@@ -30,6 +30,10 @@ public class ApiToken extends BaseEntity {
     @Column(name = "expires_at")
     private Instant expiresAt;
 
+    /** Null for a staff API token; {@code mcp} for one that works only on the MCP endpoint (docs/mcp.md). */
+    @Column(name = "kind", length = 32)
+    private String kind;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "agent_id")
     private AgentProfile agent;
@@ -49,6 +53,14 @@ public class ApiToken extends BaseEntity {
 
     public void setTokenHash(String tokenHash) {
         this.tokenHash = tokenHash;
+    }
+
+    public String getKind() {
+        return kind;
+    }
+
+    public void setKind(String kind) {
+        this.kind = kind;
     }
 
     public String getAbilities() {

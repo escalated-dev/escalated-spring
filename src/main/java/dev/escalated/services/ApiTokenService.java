@@ -32,6 +32,16 @@ public class ApiTokenService {
 
     @Transactional(transactionManager = EscalatedTransactionManagers.ESCALATED)
     public Map<String, Object> createToken(String name, Long agentId, String abilities, Instant expiresAt) {
+        return createToken(name, agentId, abilities, expiresAt, null);
+    }
+
+    /**
+     * A token of {@code kind}: null for a staff API token, {@code mcp} for one that works only on the
+     * MCP endpoint (docs/mcp.md).
+     */
+    @Transactional(transactionManager = EscalatedTransactionManagers.ESCALATED)
+    public Map<String, Object> createToken(String name, Long agentId, String abilities, Instant expiresAt,
+                                           String kind) {
         AgentProfile agent = agentRepository.findById(agentId)
                 .orElseThrow(() -> new EntityNotFoundException("Agent not found: " + agentId));
 
@@ -45,6 +55,7 @@ public class ApiTokenService {
         token.setAbilities(abilities != null ? abilities : "*");
         token.setExpiresAt(expiresAt);
         token.setAgent(agent);
+        token.setKind(kind);
 
         ApiToken saved = tokenRepository.save(token);
         return Map.of("token", saved, "plainTextToken", plainTextToken);
