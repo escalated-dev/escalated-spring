@@ -304,7 +304,8 @@ public class TicketMailNotifier {
         if (scope != null && scope.enabled() && !scope.canReceiveStaff(ticket.getId(), agentId)) {
             return null;
         }
-        return MailRecipient.staff(agent.getEmail().trim(), agent.getName(), agent.getId());
+        return MailRecipient.staff(agent.getEmail().trim(), agent.getName(), agent.getId())
+                .requesterIf(ticket.getRequesterEmail());
     }
 
     /** The ticket's followers who are staff. A follower's user id is their agent profile id. */
@@ -326,7 +327,7 @@ public class TicketMailNotifier {
     }
 
     private static Audience audience(MailRecipient to) {
-        return to.requester() ? Audience.REQUESTER : Audience.AGENT;
+        return to.agent() ? Audience.AGENT : Audience.REQUESTER;
     }
 
     /** One entry per address and per agent, in the order added. */

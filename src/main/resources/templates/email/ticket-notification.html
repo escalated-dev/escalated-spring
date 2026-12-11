@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <title th:text="${content.heading()}">Ticket update</title>
 </head>
-<body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
+<body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;"><p style="color: #a0aec0; font-size: 12px; margin: 0 0 12px;" th:if="${marker != null}" th:text="${marker}">Marker</p><p style="color: #4a5568; margin: 0 0 16px;" th:if="${hint != null}" th:text="${hint}">Hint</p>
     <div style="background: #f8f9fa; border-radius: 8px; padding: 24px; margin-bottom: 20px;">
         <h2 style="color: #1a1a1a; margin: 0 0 8px;" th:text="${content.heading()}">Heading</h2>
         <p style="color: #666; margin: 0;" th:text="${content.intro()}">Intro</p>

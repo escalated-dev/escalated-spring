@@ -50,7 +50,7 @@ Every email carries the ticket's threading headers, so mail clients keep a ticke
 
 Emails that carry nobody's words (new ticket, assignment, status, system replies) are marked `Auto-Submitted: auto-generated`, so out-of-office responders do not answer them. Every email also carries `X-Escalated-Ticket-Id`.
 
-With `escalated.email.inbound-secret` set, each email's Reply-To is the signed `reply+{id}.{hmac8}@{domain}` address that [inbound email](inbound-email.md) matches replies by. The domain is `escalated.email.domain`. Point that domain's inbound mail at your inbound provider so replies reach the webhook. `EmailService.replyToFor(ticketId, recipient)` builds it for each recipient.
+With `escalated.email.inbound-secret` set, each email's Reply-To is the signed `reply+{id}.{hmac8}@{domain}` address that [inbound email](inbound-email.md) matches replies by. The domain is `escalated.email.domain`. Point that domain's inbound mail at your inbound provider so replies reach the webhook. `EmailService.replyToFor(ticketId, recipient)` builds it for each recipient. While [agent reply by email](agent-email-replies.md) is on, a staff recipient who is not the requester gets an address bound to them instead, so their reply posts as them; everyone else keeps the ticket's address.
 
 ## Content and links
 

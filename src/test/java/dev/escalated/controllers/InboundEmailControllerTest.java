@@ -142,6 +142,52 @@ class InboundEmailControllerTest {
     }
 
     @Test
+    void aRejectedAgentReplyReportsTheReason() throws Exception {
+        when(inboundService.process(any(InboundMessage.class)))
+                .thenReturn(new ProcessResult(Outcome.REJECTED, 42L, null, List.of(), "sender_mismatch", false));
+
+        mockMvc.perform(post("/escalated/webhook/email/inbound")
+                        .param("adapter", "postmark")
+                        .header("X-Escalated-Inbound-Secret", SECRET)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                    "From": "attacker@evil.test",
+                                    "To": "reply+42.a7.0123456789abcdef@support.example.com",
+                                    "Subject": "RE: hello",
+                                    "TextBody": "x"
+                                }
+                                """))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.outcome").value("rejected"))
+                .andExpect(jsonPath("$.reason").value("sender_mismatch"))
+                .andExpect(jsonPath("$.internalNote").doesNotExist());
+    }
+
+    @Test
+    void anAgentNoteReportsItWasInternal() throws Exception {
+        when(inboundService.process(any(InboundMessage.class)))
+                .thenReturn(new ProcessResult(Outcome.REPLIED_TO_EXISTING, 42L, 9L, List.of(), null, true));
+
+        mockMvc.perform(post("/escalated/webhook/email/inbound")
+                        .param("adapter", "postmark")
+                        .header("X-Escalated-Inbound-Secret", SECRET)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                    "From": "dana@example.com",
+                                    "To": "reply+42.a7.0123456789abcdef@support.example.com",
+                                    "Subject": "RE: hello",
+                                    "TextBody": "#note\\nChecked."
+                                }
+                                """))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.outcome").value("replied_to_existing"))
+                .andExpect(jsonPath("$.internalNote").value(true))
+                .andExpect(jsonPath("$.reason").doesNotExist());
+    }
+
+    @Test
     void surfacesProviderHostedAttachments() throws Exception {
         when(inboundService.process(any(InboundMessage.class)))
                 .thenReturn(new ProcessResult(Outcome.CREATED_NEW, 101L, null, List.of(

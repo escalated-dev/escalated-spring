@@ -118,6 +118,10 @@ escalated.email.notify-requesters-by-email=false
 escalated.email.from-address=support@yourapp.com
 escalated.email.app-url=https://support.yourapp.com
 
+# Staff answer ticket email from their own mailbox (off by default; see
+# docs/agent-email-replies.md). The options in Admin > Settings win once saved.
+escalated.email.agent-replies.enabled=false
+
 # Database (example for PostgreSQL)
 spring.datasource.url=jdbc:postgresql://localhost:5432/myapp
 spring.datasource.username=user

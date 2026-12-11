@@ -2,6 +2,7 @@ package dev.escalated.services.email.inbound;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.escalated.services.email.SenderAuthentication;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.LinkedHashMap;
@@ -58,8 +59,30 @@ public class PostmarkInboundParser implements InboundEmailParser {
                 headers.get("In-Reply-To"),
                 headers.get("References"),
                 headers,
-                extractAttachments(root)
+                extractAttachments(root),
+                authentication(root)
         );
+    }
+
+    /**
+     * Sender authentication from the first {@code Authentication-Results} header in Postmark's
+     * {@code Headers} array, which lists the message's headers top first. Only that one is read:
+     * it is the one the receiving server added, and later ones arrived with the message. It is
+     * trusted only once its authserv-id is configured (see docs/agent-email-replies.md).
+     */
+    static SenderAuthentication.Result authentication(JsonNode root) {
+        List<Map.Entry<String, String>> ordered = new ArrayList<>();
+        JsonNode arr = root.path("Headers");
+        if (arr.isArray()) {
+            for (JsonNode entry : arr) {
+                JsonNode name = entry.path("Name");
+                JsonNode value = entry.path("Value");
+                if (name.isValueNode() && value.isValueNode()) {
+                    ordered.add(Map.entry(name.asText(""), value.asText("")));
+                }
+            }
+        }
+        return SenderAuthentication.fromOrderedHeaders(ordered);
     }
 
     private static String firstToEmail(JsonNode root) {

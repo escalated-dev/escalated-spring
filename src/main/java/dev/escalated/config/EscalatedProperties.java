@@ -1546,6 +1546,45 @@ public class EscalatedProperties {
          */
         private String appUrl = "";
 
+        /**
+         * Agent reply by email (docs/agent-email-replies.md). Each value here is the fallback for
+         * the admin setting of the same name; a saved setting wins.
+         */
+        private AgentRepliesProperties agentReplies = new AgentRepliesProperties();
+
+        /** What an emailed reply does to a resolved or closed ticket, per kind of reply. */
+        private ReopenOnReplyProperties reopenOnReply = new ReopenOnReplyProperties();
+
+        /**
+         * Cut quoted history from a requester's emailed reply before it is saved. Off by default:
+         * the reply is saved as it came. An agent's emailed reply is always cut.
+         */
+        private boolean stripQuotedRequesterReplies = false;
+
+        public AgentRepliesProperties getAgentReplies() {
+            return agentReplies;
+        }
+
+        public void setAgentReplies(AgentRepliesProperties agentReplies) {
+            this.agentReplies = agentReplies;
+        }
+
+        public ReopenOnReplyProperties getReopenOnReply() {
+            return reopenOnReply;
+        }
+
+        public void setReopenOnReply(ReopenOnReplyProperties reopenOnReply) {
+            this.reopenOnReply = reopenOnReply;
+        }
+
+        public boolean isStripQuotedRequesterReplies() {
+            return stripQuotedRequesterReplies;
+        }
+
+        public void setStripQuotedRequesterReplies(boolean stripQuotedRequesterReplies) {
+            this.stripQuotedRequesterReplies = stripQuotedRequesterReplies;
+        }
+
         public String getDomain() {
             return domain;
         }
@@ -1592,6 +1631,101 @@ public class EscalatedProperties {
 
         public void setAppUrl(String appUrl) {
             this.appUrl = appUrl;
+        }
+    }
+
+    /**
+     * {@code escalated.email.agent-replies.*}: staff answering a ticket by replying to its
+     * notification email. Needs {@code escalated.email.inbound-secret}, which signs the addresses.
+     */
+    public static class AgentRepliesProperties {
+        /** Off by default: agent notifications keep the ticket's Reply-To. */
+        private boolean enabled = false;
+
+        /** DMARC must pass, or SPF and DKIM must both pass aligned with the From domain. */
+        private boolean requireAuthentication = true;
+
+        /** Sender domains allowed to reply, such as {@code example.com}. Empty: any domain. */
+        private List<String> allowedDomains = new ArrayList<>();
+
+        /** Email the staff member (at their stored address) when their reply is rejected. */
+        private boolean notifyOnRejection = true;
+
+        /**
+         * {@code Authentication-Results} authserv-ids to trust: the name your own receiving mail
+         * server writes, such as {@code mx.example.com}. Empty: header results never pass, so
+         * Postmark and Mailgun replies are rejected as {@code authentication_not_configured}. SES
+         * verdicts do not need this.
+         */
+        private List<String> trustedAuthservIds = new ArrayList<>();
+
+        public boolean isEnabled() {
+            return enabled;
+        }
+
+        public void setEnabled(boolean enabled) {
+            this.enabled = enabled;
+        }
+
+        public boolean isRequireAuthentication() {
+            return requireAuthentication;
+        }
+
+        public void setRequireAuthentication(boolean requireAuthentication) {
+            this.requireAuthentication = requireAuthentication;
+        }
+
+        public List<String> getAllowedDomains() {
+            return allowedDomains;
+        }
+
+        public void setAllowedDomains(List<String> allowedDomains) {
+            this.allowedDomains = allowedDomains;
+        }
+
+        public boolean isNotifyOnRejection() {
+            return notifyOnRejection;
+        }
+
+        public void setNotifyOnRejection(boolean notifyOnRejection) {
+            this.notifyOnRejection = notifyOnRejection;
+        }
+
+        public List<String> getTrustedAuthservIds() {
+            return trustedAuthservIds;
+        }
+
+        public void setTrustedAuthservIds(List<String> trustedAuthservIds) {
+            this.trustedAuthservIds = trustedAuthservIds;
+        }
+    }
+
+    /**
+     * {@code escalated.email.reopen-on-reply.*}: {@code always} reopens a resolved or closed
+     * ticket, {@code resolved_only} reopens a resolved one and leaves a closed one closed,
+     * {@code never} leaves the status alone.
+     */
+    public static class ReopenOnReplyProperties {
+        /** As before this option existed: every requester reply reopens. */
+        private String requester = "always";
+
+        /** An agent's emailed reply leaves the status alone. */
+        private String agent = "never";
+
+        public String getRequester() {
+            return requester;
+        }
+
+        public void setRequester(String requester) {
+            this.requester = requester;
+        }
+
+        public String getAgent() {
+            return agent;
+        }
+
+        public void setAgent(String agent) {
+            this.agent = agent;
         }
     }
 
