@@ -24,6 +24,7 @@ public class GuestAccessKeys {
     private static final Logger log = LoggerFactory.getLogger(GuestAccessKeys.class);
 
     private final byte[] secret;
+    private final boolean configured;
 
     public GuestAccessKeys(EscalatedProperties properties) {
         String configured = properties.getGuestAccess().getSecret();
@@ -34,11 +35,21 @@ public class GuestAccessKeys {
             byte[] random = new byte[32];
             new SecureRandom().nextBytes(random);
             this.secret = random;
+            this.configured = false;
             log.warn("escalated.guest-access.secret is not set; guest grants use a per-process key and will not"
                     + " survive a restart or work across nodes.");
         } else {
             this.secret = configured.getBytes(StandardCharsets.UTF_8);
+            this.configured = true;
         }
+    }
+
+    /**
+     * Whether the key comes from configuration. False while it is the per-process random key, which
+     * nothing sealed for the long term (such as an AI provider key) can outlive.
+     */
+    public boolean configured() {
+        return configured;
     }
 
     /** HMAC-SHA256 (hex) of {@code value} under a key derived for {@code purpose}. */
