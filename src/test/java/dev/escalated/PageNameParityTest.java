@@ -170,6 +170,7 @@ class PageNameParityTest {
           "Escalated/Admin/CustomObjects/Index",
           "Escalated/Admin/CustomObjects/Form",
           "Escalated/Admin/CustomObjects/Records",
+          "Escalated/Admin/Settings/AiAssist",
           "Escalated/Admin/Settings/CsatSettings",
           "Escalated/Admin/Settings/DataRetention",
           "Escalated/Admin/Settings/DatabaseConnection",
@@ -185,6 +186,8 @@ class PageNameParityTest {
           "Escalated/Admin/Settings/TwoFactor",
           "Escalated/Auth/TwoFactorChallenge",
           "Escalated/Admin/Settings/SsoSettings",
+          "Escalated/Admin/Settings/Mcp",
+          "Escalated/Agent/ConnectAiAssistant",
           "Escalated/Plugin/Page",
           "Escalated/Error");
 

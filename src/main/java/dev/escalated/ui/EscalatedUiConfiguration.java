@@ -89,12 +89,13 @@ public class EscalatedUiConfiguration {
             dev.escalated.services.AgentPanelService agentPanel,
             EscalatedEmbed embed,
             AdminNavigation navigation,
-            UiRoutes routes) {
+            UiRoutes routes,
+            ObjectProvider<dev.escalated.mcp.McpSettings> mcp) {
         TransactionTemplate readOnly = new TransactionTemplate(transactions);
         readOnly.setReadOnly(true);
         return new EscalatedSharedProps(authorization, agents, settings, properties, readOnly, plugins.getIfAvailable())
                 .withAccess(accessFeatures, accessControl).withTwoFactor(twoFactor).withAgentPanel(agentPanel)
-                .withEmbed(embed, navigation, routes);
+                .withEmbed(embed, navigation, routes).withMcp(mcp.getIfAvailable());
     }
 
     @Bean

@@ -50,6 +50,7 @@ public class EscalatedSharedProps implements InertiaSharedProps {
     private EscalatedEmbed embed;
     private AdminNavigation navigation;
     private UiRoutes routes;
+    private dev.escalated.mcp.McpSettings mcp;
 
     public EscalatedSharedProps(
             EscalatedAuthorization authorization,
@@ -106,6 +107,15 @@ public class EscalatedSharedProps implements InertiaSharedProps {
         this.embed = embed;
         this.navigation = navigation;
         this.routes = routes;
+        return this;
+    }
+
+    /**
+     * Shares {@code escalated.mcp_connect_url}, the agent's Connect an AI assistant page, with agents
+     * while an admin has the MCP server on (docs/mcp.md).
+     */
+    public EscalatedSharedProps withMcp(dev.escalated.mcp.McpSettings settings) {
+        this.mcp = settings;
         return this;
     }
 
@@ -170,6 +180,9 @@ public class EscalatedSharedProps implements InertiaSharedProps {
         escalated.put("knowledge_base_feedback_enabled", setting("knowledge_base_feedback_enabled", true));
         if (signedIn) {
             escalated.put("agent_type", "full");
+        }
+        if (mcp != null && routes != null && isAgent && mcp.enabled()) {
+            escalated.put("mcp_connect_url", routes.url("escalated.agent.mcp.index"));
         }
         if (agentPanel != null && (isAgent || isAdmin) && profile.isPresent()) {
             try {

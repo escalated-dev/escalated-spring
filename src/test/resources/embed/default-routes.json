@@ -1568,6 +1568,118 @@
       }
     }
   }, {
+    "path" : "/escalated/admin/settings/ai",
+    "methods" : [ "GET" ],
+    "handler" : "dev.escalated.ui.controllers.AdminAiAssistUiController#index",
+    "guards" : {
+      "chain" : "Or [PathPattern [/escalated/**]]",
+      "filters" : [ "DisableEncodeUrlFilter", "WebAsyncManagerIntegrationFilter", "SecurityContextHolderFilter", "HeaderWriterFilter", "CsrfFilter", "LogoutFilter", "RequestCacheAwareFilter", "SecurityContextHolderAwareRequestFilter", "AnonymousAuthenticationFilter", "ExceptionTranslationFilter", "EnsureAccessFeaturesFilter", "TicketVisibilityFilter", "AuthorizationFilter", "RequireTwoFactorFilter", "EnforceRoutePermissionsFilter" ],
+      "gate" : {
+        "anonymous" : "deny",
+        "user" : "deny",
+        "agent" : "deny",
+        "admin" : "grant"
+      }
+    }
+  }, {
+    "path" : "/escalated/admin/settings/ai",
+    "methods" : [ "POST" ],
+    "handler" : "dev.escalated.ui.controllers.AdminAiAssistUiController#update",
+    "guards" : {
+      "chain" : "Or [PathPattern [/escalated/**]]",
+      "filters" : [ "DisableEncodeUrlFilter", "WebAsyncManagerIntegrationFilter", "SecurityContextHolderFilter", "HeaderWriterFilter", "CsrfFilter", "LogoutFilter", "RequestCacheAwareFilter", "SecurityContextHolderAwareRequestFilter", "AnonymousAuthenticationFilter", "ExceptionTranslationFilter", "EnsureAccessFeaturesFilter", "TicketVisibilityFilter", "AuthorizationFilter", "RequireTwoFactorFilter", "EnforceRoutePermissionsFilter" ],
+      "gate" : {
+        "anonymous" : "deny",
+        "user" : "deny",
+        "agent" : "deny",
+        "admin" : "grant"
+      }
+    }
+  }, {
+    "path" : "/escalated/admin/settings/ai/connections",
+    "methods" : [ "POST" ],
+    "handler" : "dev.escalated.ui.controllers.AdminAiAssistUiController#storeConnection",
+    "guards" : {
+      "chain" : "Or [PathPattern [/escalated/**]]",
+      "filters" : [ "DisableEncodeUrlFilter", "WebAsyncManagerIntegrationFilter", "SecurityContextHolderFilter", "HeaderWriterFilter", "CsrfFilter", "LogoutFilter", "RequestCacheAwareFilter", "SecurityContextHolderAwareRequestFilter", "AnonymousAuthenticationFilter", "ExceptionTranslationFilter", "EnsureAccessFeaturesFilter", "TicketVisibilityFilter", "AuthorizationFilter", "RequireTwoFactorFilter", "EnforceRoutePermissionsFilter" ],
+      "gate" : {
+        "anonymous" : "deny",
+        "user" : "deny",
+        "agent" : "deny",
+        "admin" : "grant"
+      }
+    }
+  }, {
+    "path" : "/escalated/admin/settings/ai/connections/{id}",
+    "methods" : [ "DELETE" ],
+    "handler" : "dev.escalated.ui.controllers.AdminAiAssistUiController#destroyConnection",
+    "guards" : {
+      "chain" : "Or [PathPattern [/escalated/**]]",
+      "filters" : [ "DisableEncodeUrlFilter", "WebAsyncManagerIntegrationFilter", "SecurityContextHolderFilter", "HeaderWriterFilter", "CsrfFilter", "LogoutFilter", "RequestCacheAwareFilter", "SecurityContextHolderAwareRequestFilter", "AnonymousAuthenticationFilter", "ExceptionTranslationFilter", "EnsureAccessFeaturesFilter", "TicketVisibilityFilter", "AuthorizationFilter", "RequireTwoFactorFilter", "EnforceRoutePermissionsFilter" ],
+      "gate" : {
+        "anonymous" : "deny",
+        "user" : "deny",
+        "agent" : "deny",
+        "admin" : "grant"
+      }
+    }
+  }, {
+    "path" : "/escalated/admin/settings/ai/connections/{id}",
+    "methods" : [ "PUT" ],
+    "handler" : "dev.escalated.ui.controllers.AdminAiAssistUiController#updateConnection",
+    "guards" : {
+      "chain" : "Or [PathPattern [/escalated/**]]",
+      "filters" : [ "DisableEncodeUrlFilter", "WebAsyncManagerIntegrationFilter", "SecurityContextHolderFilter", "HeaderWriterFilter", "CsrfFilter", "LogoutFilter", "RequestCacheAwareFilter", "SecurityContextHolderAwareRequestFilter", "AnonymousAuthenticationFilter", "ExceptionTranslationFilter", "EnsureAccessFeaturesFilter", "TicketVisibilityFilter", "AuthorizationFilter", "RequireTwoFactorFilter", "EnforceRoutePermissionsFilter" ],
+      "gate" : {
+        "anonymous" : "deny",
+        "user" : "deny",
+        "agent" : "deny",
+        "admin" : "grant"
+      }
+    }
+  }, {
+    "path" : "/escalated/admin/settings/ai/models",
+    "methods" : [ "POST" ],
+    "handler" : "dev.escalated.ui.controllers.AdminAiAssistUiController#models",
+    "guards" : {
+      "chain" : "Or [PathPattern [/escalated/**]]",
+      "filters" : [ "DisableEncodeUrlFilter", "WebAsyncManagerIntegrationFilter", "SecurityContextHolderFilter", "HeaderWriterFilter", "CsrfFilter", "LogoutFilter", "RequestCacheAwareFilter", "SecurityContextHolderAwareRequestFilter", "AnonymousAuthenticationFilter", "ExceptionTranslationFilter", "EnsureAccessFeaturesFilter", "TicketVisibilityFilter", "AuthorizationFilter", "RequireTwoFactorFilter", "EnforceRoutePermissionsFilter" ],
+      "gate" : {
+        "anonymous" : "deny",
+        "user" : "deny",
+        "agent" : "deny",
+        "admin" : "grant"
+      }
+    }
+  }, {
+    "path" : "/escalated/admin/settings/ai/test",
+    "methods" : [ "POST" ],
+    "handler" : "dev.escalated.ui.controllers.AdminAiAssistUiController#test",
+    "guards" : {
+      "chain" : "Or [PathPattern [/escalated/**]]",
+      "filters" : [ "DisableEncodeUrlFilter", "WebAsyncManagerIntegrationFilter", "SecurityContextHolderFilter", "HeaderWriterFilter", "CsrfFilter", "LogoutFilter", "RequestCacheAwareFilter", "SecurityContextHolderAwareRequestFilter", "AnonymousAuthenticationFilter", "ExceptionTranslationFilter", "EnsureAccessFeaturesFilter", "TicketVisibilityFilter", "AuthorizationFilter", "RequireTwoFactorFilter", "EnforceRoutePermissionsFilter" ],
+      "gate" : {
+        "anonymous" : "deny",
+        "user" : "deny",
+        "agent" : "deny",
+        "admin" : "grant"
+      }
+    }
+  }, {
+    "path" : "/escalated/admin/settings/ai/usage",
+    "methods" : [ "GET" ],
+    "handler" : "dev.escalated.ui.controllers.AdminAiAssistUiController#usage",
+    "guards" : {
+      "chain" : "Or [PathPattern [/escalated/**]]",
+      "filters" : [ "DisableEncodeUrlFilter", "WebAsyncManagerIntegrationFilter", "SecurityContextHolderFilter", "HeaderWriterFilter", "CsrfFilter", "LogoutFilter", "RequestCacheAwareFilter", "SecurityContextHolderAwareRequestFilter", "AnonymousAuthenticationFilter", "ExceptionTranslationFilter", "EnsureAccessFeaturesFilter", "TicketVisibilityFilter", "AuthorizationFilter", "RequireTwoFactorFilter", "EnforceRoutePermissionsFilter" ],
+      "gate" : {
+        "anonymous" : "deny",
+        "user" : "deny",
+        "agent" : "deny",
+        "admin" : "grant"
+      }
+    }
+  }, {
     "path" : "/escalated/admin/settings/csat",
     "methods" : [ "GET" ],
     "handler" : "dev.escalated.ui.controllers.AdminSettingsUiController#csat",
@@ -1683,6 +1795,34 @@
     "path" : "/escalated/admin/settings/email",
     "methods" : [ "POST" ],
     "handler" : "dev.escalated.ui.controllers.AdminSettingsUiController#updateEmail",
+    "guards" : {
+      "chain" : "Or [PathPattern [/escalated/**]]",
+      "filters" : [ "DisableEncodeUrlFilter", "WebAsyncManagerIntegrationFilter", "SecurityContextHolderFilter", "HeaderWriterFilter", "CsrfFilter", "LogoutFilter", "RequestCacheAwareFilter", "SecurityContextHolderAwareRequestFilter", "AnonymousAuthenticationFilter", "ExceptionTranslationFilter", "EnsureAccessFeaturesFilter", "TicketVisibilityFilter", "AuthorizationFilter", "RequireTwoFactorFilter", "EnforceRoutePermissionsFilter" ],
+      "gate" : {
+        "anonymous" : "deny",
+        "user" : "deny",
+        "agent" : "deny",
+        "admin" : "grant"
+      }
+    }
+  }, {
+    "path" : "/escalated/admin/settings/mcp",
+    "methods" : [ "GET" ],
+    "handler" : "dev.escalated.ui.controllers.McpSettingsUiController#index",
+    "guards" : {
+      "chain" : "Or [PathPattern [/escalated/**]]",
+      "filters" : [ "DisableEncodeUrlFilter", "WebAsyncManagerIntegrationFilter", "SecurityContextHolderFilter", "HeaderWriterFilter", "CsrfFilter", "LogoutFilter", "RequestCacheAwareFilter", "SecurityContextHolderAwareRequestFilter", "AnonymousAuthenticationFilter", "ExceptionTranslationFilter", "EnsureAccessFeaturesFilter", "TicketVisibilityFilter", "AuthorizationFilter", "RequireTwoFactorFilter", "EnforceRoutePermissionsFilter" ],
+      "gate" : {
+        "anonymous" : "deny",
+        "user" : "deny",
+        "agent" : "deny",
+        "admin" : "grant"
+      }
+    }
+  }, {
+    "path" : "/escalated/admin/settings/mcp",
+    "methods" : [ "POST" ],
+    "handler" : "dev.escalated.ui.controllers.McpSettingsUiController#update",
     "guards" : {
       "chain" : "Or [PathPattern [/escalated/**]]",
       "filters" : [ "DisableEncodeUrlFilter", "WebAsyncManagerIntegrationFilter", "SecurityContextHolderFilter", "HeaderWriterFilter", "CsrfFilter", "LogoutFilter", "RequestCacheAwareFilter", "SecurityContextHolderAwareRequestFilter", "AnonymousAuthenticationFilter", "ExceptionTranslationFilter", "EnsureAccessFeaturesFilter", "TicketVisibilityFilter", "AuthorizationFilter", "RequireTwoFactorFilter", "EnforceRoutePermissionsFilter" ],
@@ -2674,6 +2814,62 @@
       }
     }
   }, {
+    "path" : "/escalated/agent/ai-assistants",
+    "methods" : [ "GET" ],
+    "handler" : "dev.escalated.ui.controllers.McpConnectionUiController#index",
+    "guards" : {
+      "chain" : "Or [PathPattern [/escalated/**]]",
+      "filters" : [ "DisableEncodeUrlFilter", "WebAsyncManagerIntegrationFilter", "SecurityContextHolderFilter", "HeaderWriterFilter", "CsrfFilter", "LogoutFilter", "RequestCacheAwareFilter", "SecurityContextHolderAwareRequestFilter", "AnonymousAuthenticationFilter", "ExceptionTranslationFilter", "EnsureAccessFeaturesFilter", "TicketVisibilityFilter", "AuthorizationFilter", "RequireTwoFactorFilter", "EnforceRoutePermissionsFilter" ],
+      "gate" : {
+        "anonymous" : "deny",
+        "user" : "deny",
+        "agent" : "grant",
+        "admin" : "grant"
+      }
+    }
+  }, {
+    "path" : "/escalated/agent/ai-assistants/tokens",
+    "methods" : [ "POST" ],
+    "handler" : "dev.escalated.ui.controllers.McpConnectionUiController#store",
+    "guards" : {
+      "chain" : "Or [PathPattern [/escalated/**]]",
+      "filters" : [ "DisableEncodeUrlFilter", "WebAsyncManagerIntegrationFilter", "SecurityContextHolderFilter", "HeaderWriterFilter", "CsrfFilter", "LogoutFilter", "RequestCacheAwareFilter", "SecurityContextHolderAwareRequestFilter", "AnonymousAuthenticationFilter", "ExceptionTranslationFilter", "EnsureAccessFeaturesFilter", "TicketVisibilityFilter", "AuthorizationFilter", "RequireTwoFactorFilter", "EnforceRoutePermissionsFilter" ],
+      "gate" : {
+        "anonymous" : "deny",
+        "user" : "deny",
+        "agent" : "grant",
+        "admin" : "grant"
+      }
+    }
+  }, {
+    "path" : "/escalated/agent/ai-assistants/tokens/{token}",
+    "methods" : [ "DELETE" ],
+    "handler" : "dev.escalated.ui.controllers.McpConnectionUiController#destroy",
+    "guards" : {
+      "chain" : "Or [PathPattern [/escalated/**]]",
+      "filters" : [ "DisableEncodeUrlFilter", "WebAsyncManagerIntegrationFilter", "SecurityContextHolderFilter", "HeaderWriterFilter", "CsrfFilter", "LogoutFilter", "RequestCacheAwareFilter", "SecurityContextHolderAwareRequestFilter", "AnonymousAuthenticationFilter", "ExceptionTranslationFilter", "EnsureAccessFeaturesFilter", "TicketVisibilityFilter", "AuthorizationFilter", "RequireTwoFactorFilter", "EnforceRoutePermissionsFilter" ],
+      "gate" : {
+        "anonymous" : "deny",
+        "user" : "deny",
+        "agent" : "grant",
+        "admin" : "grant"
+      }
+    }
+  }, {
+    "path" : "/escalated/agent/ai/rewrite",
+    "methods" : [ "POST" ],
+    "handler" : "dev.escalated.ui.controllers.AgentAiAssistUiController#rewrite",
+    "guards" : {
+      "chain" : "Or [PathPattern [/escalated/**]]",
+      "filters" : [ "DisableEncodeUrlFilter", "WebAsyncManagerIntegrationFilter", "SecurityContextHolderFilter", "HeaderWriterFilter", "CsrfFilter", "LogoutFilter", "RequestCacheAwareFilter", "SecurityContextHolderAwareRequestFilter", "AnonymousAuthenticationFilter", "ExceptionTranslationFilter", "EnsureAccessFeaturesFilter", "TicketVisibilityFilter", "AuthorizationFilter", "RequireTwoFactorFilter", "EnforceRoutePermissionsFilter" ],
+      "gate" : {
+        "anonymous" : "deny",
+        "user" : "deny",
+        "agent" : "grant",
+        "admin" : "grant"
+      }
+    }
+  }, {
     "path" : "/escalated/agent/chat/{session}/end",
     "methods" : [ "POST" ],
     "handler" : "dev.escalated.ui.controllers.AgentUiController#endChat",
@@ -2817,6 +3013,34 @@
     "path" : "/escalated/agent/tickets/{ticket}/actions/{action}",
     "methods" : [ "POST" ],
     "handler" : "dev.escalated.ui.controllers.AgentUiController#customAction",
+    "guards" : {
+      "chain" : "Or [PathPattern [/escalated/**]]",
+      "filters" : [ "DisableEncodeUrlFilter", "WebAsyncManagerIntegrationFilter", "SecurityContextHolderFilter", "HeaderWriterFilter", "CsrfFilter", "LogoutFilter", "RequestCacheAwareFilter", "SecurityContextHolderAwareRequestFilter", "AnonymousAuthenticationFilter", "ExceptionTranslationFilter", "EnsureAccessFeaturesFilter", "TicketVisibilityFilter", "AuthorizationFilter", "RequireTwoFactorFilter", "EnforceRoutePermissionsFilter" ],
+      "gate" : {
+        "anonymous" : "deny",
+        "user" : "deny",
+        "agent" : "grant",
+        "admin" : "grant"
+      }
+    }
+  }, {
+    "path" : "/escalated/agent/tickets/{ticket}/ai/suggest-reply",
+    "methods" : [ "POST" ],
+    "handler" : "dev.escalated.ui.controllers.AgentAiAssistUiController#suggestReply",
+    "guards" : {
+      "chain" : "Or [PathPattern [/escalated/**]]",
+      "filters" : [ "DisableEncodeUrlFilter", "WebAsyncManagerIntegrationFilter", "SecurityContextHolderFilter", "HeaderWriterFilter", "CsrfFilter", "LogoutFilter", "RequestCacheAwareFilter", "SecurityContextHolderAwareRequestFilter", "AnonymousAuthenticationFilter", "ExceptionTranslationFilter", "EnsureAccessFeaturesFilter", "TicketVisibilityFilter", "AuthorizationFilter", "RequireTwoFactorFilter", "EnforceRoutePermissionsFilter" ],
+      "gate" : {
+        "anonymous" : "deny",
+        "user" : "deny",
+        "agent" : "grant",
+        "admin" : "grant"
+      }
+    }
+  }, {
+    "path" : "/escalated/agent/tickets/{ticket}/ai/summarize",
+    "methods" : [ "POST" ],
+    "handler" : "dev.escalated.ui.controllers.AgentAiAssistUiController#summarize",
     "guards" : {
       "chain" : "Or [PathPattern [/escalated/**]]",
       "filters" : [ "DisableEncodeUrlFilter", "WebAsyncManagerIntegrationFilter", "SecurityContextHolderFilter", "HeaderWriterFilter", "CsrfFilter", "LogoutFilter", "RequestCacheAwareFilter", "SecurityContextHolderAwareRequestFilter", "AnonymousAuthenticationFilter", "ExceptionTranslationFilter", "EnsureAccessFeaturesFilter", "TicketVisibilityFilter", "AuthorizationFilter", "RequireTwoFactorFilter", "EnforceRoutePermissionsFilter" ],
@@ -5432,6 +5656,20 @@
       }
     }
   }, {
+    "path" : "/escalated/api/v1/mcp",
+    "methods" : [ "DELETE", "GET", "POST" ],
+    "handler" : "dev.escalated.mcp.McpController#handle",
+    "guards" : {
+      "chain" : "Or [PathPattern [/escalated/api/v1/mcp]]",
+      "filters" : [ "DisableEncodeUrlFilter", "WebAsyncManagerIntegrationFilter", "SecurityContextHolderFilter", "McpEndpointGuard", "HeaderWriterFilter", "LogoutFilter", "ApiTokenAuthenticationFilter", "RequestCacheAwareFilter", "SecurityContextHolderAwareRequestFilter", "AnonymousAuthenticationFilter", "SessionManagementFilter", "ExceptionTranslationFilter", "EnsureAccessFeaturesFilter", "TicketVisibilityFilter", "AuthorizationFilter", "RequireTwoFactorFilter", "EnforceRoutePermissionsFilter" ],
+      "gate" : {
+        "anonymous" : "deny",
+        "user" : "deny",
+        "agent" : "grant",
+        "admin" : "grant"
+      }
+    }
+  }, {
     "path" : "/escalated/api/v1/mobile/guest/lookup",
     "methods" : [ "POST" ],
     "handler" : "dev.escalated.controllers.api.MobileGuestController#lookup",
@@ -6411,6 +6649,14 @@
     "escalated.admin.saved-views.store" : "/escalated/admin/saved-views",
     "escalated.admin.saved-views.update" : "/escalated/admin/saved-views/{savedView}",
     "escalated.admin.settings" : "/escalated/admin/settings",
+    "escalated.admin.settings.ai" : "/escalated/admin/settings/ai",
+    "escalated.admin.settings.ai.connections.destroy" : "/escalated/admin/settings/ai/connections/{connection}",
+    "escalated.admin.settings.ai.connections.store" : "/escalated/admin/settings/ai/connections",
+    "escalated.admin.settings.ai.connections.update" : "/escalated/admin/settings/ai/connections/{connection}",
+    "escalated.admin.settings.ai.models" : "/escalated/admin/settings/ai/models",
+    "escalated.admin.settings.ai.test" : "/escalated/admin/settings/ai/test",
+    "escalated.admin.settings.ai.update" : "/escalated/admin/settings/ai",
+    "escalated.admin.settings.ai.usage" : "/escalated/admin/settings/ai/usage",
     "escalated.admin.settings.csat" : "/escalated/admin/settings/csat",
     "escalated.admin.settings.csat.update" : "/escalated/admin/settings/csat",
     "escalated.admin.settings.data-retention" : "/escalated/admin/settings/data-retention",
@@ -6420,6 +6666,8 @@
     "escalated.admin.settings.database.update" : "/escalated/admin/settings/database",
     "escalated.admin.settings.email" : "/escalated/admin/settings/email",
     "escalated.admin.settings.email.update" : "/escalated/admin/settings/email",
+    "escalated.admin.settings.mcp" : "/escalated/admin/settings/mcp",
+    "escalated.admin.settings.mcp.update" : "/escalated/admin/settings/mcp",
     "escalated.admin.settings.public-tickets" : "/escalated/admin/settings/public-tickets",
     "escalated.admin.settings.public-tickets.update" : "/escalated/admin/settings/public-tickets",
     "escalated.admin.settings.sso" : "/escalated/admin/settings/sso",
@@ -6486,12 +6734,18 @@
     "escalated.admin.workflows.toggle" : "/escalated/admin/workflows/{workflow}/toggle",
     "escalated.admin.workflows.update" : "/escalated/admin/workflows/{workflow}",
     "escalated.admin.workflows.workflow-logs" : "/escalated/admin/workflows/{workflow}/logs",
+    "escalated.agent.ai.rewrite" : "/escalated/agent/ai/rewrite",
     "escalated.agent.dashboard" : "/escalated/agent",
     "escalated.agent.kb.search" : "/escalated/agent/kb/search",
+    "escalated.agent.mcp.index" : "/escalated/agent/ai-assistants",
+    "escalated.agent.mcp.tokens.destroy" : "/escalated/agent/ai-assistants/tokens/{token}",
+    "escalated.agent.mcp.tokens.store" : "/escalated/agent/ai-assistants/tokens",
     "escalated.agent.notifications.index" : "/escalated/agent/notifications",
     "escalated.agent.notifications.read" : "/escalated/agent/notifications/{id}/read",
     "escalated.agent.notifications.read-all" : "/escalated/agent/notifications/read-all",
     "escalated.agent.status" : "/escalated/agent/status",
+    "escalated.agent.tickets.ai.suggest-reply" : "/escalated/agent/tickets/{ticket}/ai/suggest-reply",
+    "escalated.agent.tickets.ai.summarize" : "/escalated/agent/tickets/{ticket}/ai/summarize",
     "escalated.agent.tickets.assign" : "/escalated/agent/tickets/{ticket}/assign",
     "escalated.agent.tickets.bulk" : "/escalated/agent/tickets/bulk",
     "escalated.agent.tickets.custom-action" : "/escalated/agent/tickets/{ticket}/actions/{action}",
