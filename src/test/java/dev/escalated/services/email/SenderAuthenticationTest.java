@@ -9,6 +9,7 @@ import dev.escalated.services.email.inbound.InboundMessage;
 import dev.escalated.services.email.inbound.MailgunInboundParser;
 import dev.escalated.services.email.inbound.PostmarkInboundParser;
 import dev.escalated.services.email.inbound.SESInboundParser;
+import dev.escalated.services.email.inbound.SnsTestSigning;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -158,7 +159,8 @@ class SenderAuthenticationTest {
                         "dkimVerdict", Map.of("status", "FAIL"),
                         "dmarcVerdict", Map.of("status", "FAIL"))));
 
-        InboundMessage parsed = new SESInboundParser().parse(Map.of("Type", "Notification", "Message", message));
+        InboundMessage parsed = new SESInboundParser(SnsTestSigning.verifier())
+                .parse(SnsTestSigning.sign(SnsTestSigning.notification(message)));
 
         Result result = parsed.authentication();
         assertThat(result.source()).isEqualTo(SenderAuthentication.SOURCE_SES);

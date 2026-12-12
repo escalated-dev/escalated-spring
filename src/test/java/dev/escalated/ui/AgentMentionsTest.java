@@ -7,11 +7,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.escalated.config.EscalatedProperties;
 import dev.escalated.models.AgentProfile;
+import dev.escalated.models.Department;
 import dev.escalated.models.Ticket;
 import dev.escalated.models.TicketPriority;
 import dev.escalated.repositories.AgentNotificationRepository;
 import dev.escalated.repositories.AgentProfileRepository;
+import dev.escalated.repositories.DepartmentRepository;
 import dev.escalated.services.TicketService;
 import hostapp.HostApplication;
 import java.util.UUID;
@@ -47,6 +50,8 @@ class AgentMentionsTest {
     @Autowired private AgentProfileRepository agents;
     @Autowired private AgentNotificationRepository notifications;
     @Autowired private TicketService tickets;
+    @Autowired private DepartmentRepository departments;
+    @Autowired private EscalatedProperties properties;
 
     private String unique;
     private AgentProfile author;
@@ -96,6 +101,31 @@ class AgentMentionsTest {
     }
 
     @Test
+    void onlyStaffWhoCanSeeTheTicketHearOfAMention() throws Exception {
+        Department own = department("Own");
+        Department other = department("Other");
+        alice.setDepartment(other);
+        agents.save(alice);
+        AgentProfile colleague = staff("Colleague " + unique, "colleague-" + unique + "@example.com", false);
+        colleague.setDepartment(own);
+        agents.save(colleague);
+        Ticket scoped = tickets.create("Scoped " + unique, "Help", "Customer", "customer-" + unique + "@example.com",
+                TicketPriority.LOW, own.getId());
+        String previous = properties.getVisibility();
+        properties.setVisibility("department");
+        try {
+            tickets.addReply(scoped.getId(), "@{" + alice.getName() + "} @{" + colleague.getName() + "} @{"
+                    + admin.getName() + "} see this", author.getName(), author.getEmail(), "agent", true);
+        } finally {
+            properties.setVisibility(previous);
+        }
+
+        assertThat(types(alice)).doesNotContain("mention");
+        assertThat(types(colleague)).containsExactly("mention");
+        assertThat(types(admin)).containsExactly("mention");
+    }
+
+    @Test
     void theMentionPickerListsAgentsByNameOrEmail() throws Exception {
         JsonNode found = search("alice-" + unique);
         assertThat(found).hasSize(1);
@@ -121,6 +151,12 @@ class AgentMentionsTest {
         profile.setAgent(true);
         profile.setAdmin(isAdmin);
         return agents.save(profile);
+    }
+
+    private Department department(String name) {
+        Department department = new Department();
+        department.setName(name + " " + unique);
+        return departments.save(department);
     }
 
     private java.util.List<String> types(AgentProfile agent) {

@@ -20,7 +20,7 @@ A matched message becomes a reply only when its `From` address is the ticket's r
 
 The parsed message keeps the provider's headers in `InboundMessage.headers()`. For Mailgun that is every header in its `message-headers` field (a repeated header keeps its first value, the one the receiving server added), plus `Message-ID`, `In-Reply-To` and `References` from the top-level fields.
 
-Each parser also reads the sender authentication results into `InboundMessage.authentication()`: the SES receipt verdicts, or the first `Authentication-Results` header for Postmark and Mailgun. Only agent replies use them; see [agent reply by email](agent-email-replies.md#sender-authentication).
+Each parser also reads the sender authentication results into `InboundMessage.authentication()`: the SES receipt verdicts (only when the SNS message signature verifies), or the first `Authentication-Results` header for Postmark and Mailgun. Only agent replies use them; see [agent reply by email](agent-email-replies.md#sender-authentication).
 
 The emails that carry the signed Reply-To are described in [ticket email](ticket-email.md).
 

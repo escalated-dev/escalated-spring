@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.Base64;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -13,7 +14,31 @@ import org.junit.jupiter.api.Test;
 class SESInboundParserTest {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
-    private final SESInboundParser parser = new SESInboundParser();
+    private final SESInboundParser parser = new SESInboundParser(SnsTestSigning.verifier());
+
+    private static Map<String, Object> confirmation(String subscribeUrl) {
+        Map<String, Object> envelope = new LinkedHashMap<>();
+        envelope.put("Type", "SubscriptionConfirmation");
+        envelope.put("MessageId", "165545c9-2a5c-472c-8df2-7ff2be2b3b1b");
+        envelope.put("TopicArn", "arn:aws:sns:us-east-1:123:escalated-inbound");
+        envelope.put("Message", "You have chosen to subscribe to the topic.");
+        envelope.put("SubscribeURL", subscribeUrl);
+        envelope.put("Token", "abc");
+        envelope.put("Timestamp", "2026-12-12T05:00:00.000Z");
+        return envelope;
+    }
+
+    private static String sesMessageWithVerdicts() throws Exception {
+        return MAPPER.writeValueAsString(Map.of(
+                "mail", Map.of(
+                        "source", "dana@example.com",
+                        "commonHeaders", Map.of("from", List.of("dana@example.com"), "to", List.of("support@d.test"),
+                                "subject", "x")),
+                "receipt", Map.of(
+                        "spfVerdict", Map.of("status", "PASS"),
+                        "dkimVerdict", Map.of("status", "PASS"),
+                        "dmarcVerdict", Map.of("status", "PASS"))));
+    }
 
     @Test
     void nameIsSes() {
@@ -22,18 +47,56 @@ class SESInboundParserTest {
 
     @Test
     void subscriptionConfirmationThrowsWithSubscribeUrl() {
-        var envelope = Map.of(
-                "Type", "SubscriptionConfirmation",
-                "TopicArn", "arn:aws:sns:us-east-1:123:escalated-inbound",
-                "SubscribeURL", "https://sns.us-east-1.amazonaws.com/?Action=ConfirmSubscription&Token=x",
-                "Token", "abc"
-        );
+        var envelope = SnsTestSigning.sign(
+                confirmation("https://sns.us-east-1.amazonaws.com/?Action=ConfirmSubscription&Token=x"));
 
         assertThatExceptionOfType(SESSubscriptionConfirmationException.class)
                 .isThrownBy(() -> parser.parse(envelope))
                 .matches(ex -> ex.getTopicArn().equals("arn:aws:sns:us-east-1:123:escalated-inbound"))
                 .matches(ex -> ex.getSubscribeUrl().contains("ConfirmSubscription"))
                 .matches(ex -> ex.getToken().equals("abc"));
+    }
+
+    @Test
+    void neverSurfacesTheSubscribeUrlOfAnUnsignedConfirmation() {
+        String url = "https://sns.us-east-1.amazonaws.com/?Action=ConfirmSubscription&Token=x";
+
+        assertThatThrownBy(() -> parser.parse(confirmation(url)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .isNotInstanceOf(SESSubscriptionConfirmationException.class)
+                .satisfies(ex -> assertThat(ex.getMessage()).doesNotContain(url));
+    }
+
+    @Test
+    void neverSurfacesASubscribeUrlOffAmazonSnsEvenWhenSigned() {
+        String url = "https://attacker.test/?Action=ConfirmSubscription&Token=x";
+
+        assertThatThrownBy(() -> parser.parse(SnsTestSigning.sign(confirmation(url))))
+                .isInstanceOf(IllegalArgumentException.class)
+                .isNotInstanceOf(SESSubscriptionConfirmationException.class)
+                .satisfies(ex -> assertThat(ex.getMessage()).doesNotContain(url));
+    }
+
+    @Test
+    void keepsTheSesVerdictsOfASignedNotification() throws Exception {
+        InboundMessage msg = parser.parse(SnsTestSigning.sign(SnsTestSigning.notification(sesMessageWithVerdicts())));
+
+        assertThat(msg.authentication()).isNotNull();
+        assertThat(msg.authentication().dmarc()).isEqualTo("pass");
+    }
+
+    @Test
+    void dropsOnlyTheVerdictsOfAnUnsignedOrForgedNotification() throws Exception {
+        InboundMessage unsigned = parser.parse(SnsTestSigning.notification(sesMessageWithVerdicts()));
+        assertThat(unsigned.authentication()).isNull();
+        assertThat(unsigned.fromEmail()).isEqualTo("dana@example.com");
+        assertThat(unsigned.subject()).isEqualTo("x");
+
+        Map<String, Object> forged = SnsTestSigning.sign(SnsTestSigning.notification("{\"mail\":{}}"));
+        forged.put("Message", sesMessageWithVerdicts());
+        InboundMessage tampered = parser.parse(forged);
+        assertThat(tampered.authentication()).isNull();
+        assertThat(tampered.fromEmail()).isEqualTo("dana@example.com");
     }
 
     @Test
