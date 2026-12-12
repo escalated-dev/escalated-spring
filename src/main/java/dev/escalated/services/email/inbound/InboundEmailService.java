@@ -190,7 +190,8 @@ public class InboundEmailService {
         Ticket newTicket = ticketService.create(
                 nonBlankOr(message.subject(), "(no subject)"),
                 message.body(),
-                message.fromName(),
+                // A bare "From: bob@example.com" has no display name; the requester needs one.
+                nonBlankOr(message.fromName(), message.fromEmail()),
                 message.fromEmail(),
                 TicketPriority.MEDIUM,
                 null

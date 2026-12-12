@@ -288,6 +288,14 @@ class TicketNotificationMailTest {
         settle();
 
         assertThat(to(awaitMail(ticket, 2))).containsExactly(requester, assignee.getEmail());
+
+        // Nor does the note ride along on a later status mail to the requester, assignee or follower.
+        ticketService.changeStatus(ticket.getId(), TicketStatus.RESOLVED, assignee.getEmail());
+        List<MimeMessage> all = awaitMail(ticket, 4);
+        assertThat(to(all.subList(2, 4))).containsExactlyInAnyOrder(requester, follower.getEmail());
+        for (MimeMessage message : all) {
+            assertThat(text(message)).doesNotContain("old plan");
+        }
     }
 
     @Test

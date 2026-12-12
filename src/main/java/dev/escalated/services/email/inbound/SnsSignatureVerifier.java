@@ -152,7 +152,7 @@ public class SnsSignatureVerifier {
     }
 
     /** GETs the certificate: no redirects, 5 s to connect, 10 s in all, at most 64 KiB, valid today. */
-    private static PublicKey fetch(URI url) throws Exception {
+    static PublicKey fetch(URI url) throws Exception {
         HttpClient client = HttpClient.newBuilder()
                 .connectTimeout(CONNECT_TIMEOUT)
                 .followRedirects(HttpClient.Redirect.NEVER)

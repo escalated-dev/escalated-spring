@@ -1,9 +1,14 @@
 package dev.escalated.services.email.inbound;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sun.net.httpserver.HttpServer;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.URI;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -148,5 +153,29 @@ class SnsSignatureVerifierTest {
         assertThat(failing.verify(json(SnsTestSigning.sign(notification())))).isFalse();
         assertThat(failing.verify(json(SnsTestSigning.sign(notification())))).isFalse();
         assertThat(attempts).hasValue(2);
+    }
+
+    @Test
+    void theCertificateFetchNeverFollowsARedirect() throws Exception {
+        AtomicInteger followed = new AtomicInteger();
+        HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        server.createContext("/cert.pem", exchange -> {
+            exchange.getResponseHeaders().add("Location", "/elsewhere.pem");
+            exchange.sendResponseHeaders(302, -1);
+            exchange.close();
+        });
+        server.createContext("/elsewhere.pem", exchange -> {
+            followed.incrementAndGet();
+            exchange.sendResponseHeaders(200, -1);
+            exchange.close();
+        });
+        server.start();
+        try {
+            URI url = URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/cert.pem");
+            assertThatThrownBy(() -> SnsSignatureVerifier.fetch(url)).hasMessageContaining("302");
+            assertThat(followed).hasValue(0);
+        } finally {
+            server.stop(0);
+        }
     }
 }

@@ -92,6 +92,18 @@ class InboundEmailServiceTest {
     }
 
     @Test
+    void aSenderWithNoDisplayNameIsNamedByTheirAddress() {
+        // "From: bob@example.com" with no display name: the ticket still needs a requester name,
+        // or the insert fails and the provider retries the delivery for ever.
+        for (String name : new String[] {null, "", "  "}) {
+            service.process(new InboundMessage("bob@example.com", name, "support@example.com", "Help", "body text",
+                    null, null, null, null, Map.of(), List.of()));
+        }
+        verify(ticketService, org.mockito.Mockito.times(3)).create(eq("Help"), eq("body text"), eq("bob@example.com"),
+                eq("bob@example.com"), eq(TicketPriority.MEDIUM), eq(null));
+    }
+
+    @Test
     void strangerThreadingOntoClosedTicket_doesNotReopenIt() {
         Ticket closed = ticket(42L, "ESC-00042", "owner@example.com", TicketStatus.CLOSED);
         when(ticketRepository.findById(42L)).thenReturn(Optional.of(closed));

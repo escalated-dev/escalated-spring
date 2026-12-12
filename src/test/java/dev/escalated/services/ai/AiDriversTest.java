@@ -269,6 +269,14 @@ class AiDriversTest {
     }
 
     @Test
+    void fenceCatchesClosingTagsWithSpaceAfterTheBracket() {
+        assertThat(AiAssist.fence("a < /ticket> b <  /  draft> c <\t/TICKET\n> d <\n/Draft>"))
+                .isEqualTo("a [/ticket> b [/draft> c [/TICKET\n> d [/Draft>");
+        assertThat(AiAssist.fence("< ticket> <\tdraft>")).isEqualTo("[ticket> [draft>");
+        assertThat(AiAssist.fence("<tickets> < /p> <drafts> </tickets>")).isEqualTo("<tickets> < /p> <drafts> </tickets>");
+    }
+
+    @Test
     void plainTurnsHtmlIntoText() {
         assertThat(TicketContext.plain("<p>Hello&nbsp;<b>there</b></p><p>Line<br>two &amp; more</p>\n\n\n\n<div>x</div>"))
                 .isEqualTo("Hello\u00a0there\nLine\ntwo & more\n\nx");
