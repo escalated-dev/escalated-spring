@@ -103,6 +103,25 @@ class McpProtocolTest extends McpTestBase {
     }
 
     @Test
+    void keepsMcpTokensOffAttachmentDownloads() throws Exception {
+        enable();
+        MockHttpServletResponse response = mvc.perform(get("/escalated/api/attachments/999999999/download")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isForbidden()).andReturn().getResponse();
+        assertThat(response.getContentAsString()).contains("This token only works with the MCP endpoint.");
+
+        // The page route takes the session only, never a bearer token.
+        int page = mvc.perform(get("/escalated/attachments/999999999/download")
+                .header("Authorization", "Bearer " + token)).andReturn().getResponse().getStatus();
+        assertThat(page / 100).isNotEqualTo(2);
+
+        // A staff token of the same agent gets past the token check, to the missing attachment.
+        String staff = token(agent, "[\"agent\"]", null);
+        mvc.perform(get("/escalated/api/attachments/999999999/download").header("Authorization", "Bearer " + staff))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
     void limitsRequestsPerTokenPerMinute() throws Exception {
         enable();
         properties.getMcp().setRequestsPerMinute(2);

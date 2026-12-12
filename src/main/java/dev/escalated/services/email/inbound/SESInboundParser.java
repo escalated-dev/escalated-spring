@@ -28,7 +28,8 @@ import org.springframework.stereotype.Component;
  *   <li>{@code Type=SubscriptionConfirmation} — throws
  *     {@link SESSubscriptionConfirmationException} carrying the
  *     {@code SubscribeURL} that the host must GET out-of-band to
- *     activate the subscription.</li>
+ *     activate the subscription, only when the message's SNS signature
+ *     verifies and the URL is on an Amazon SNS host.</li>
  *   <li>{@code Type=Notification} — parses the JSON-encoded
  *     {@code Message} field for {@code mail.commonHeaders}
  *     (from/to/subject) and the {@code mail.headers} array
@@ -49,6 +50,17 @@ public class SESInboundParser implements InboundEmailParser {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
+    private final SnsSignatureVerifier signatures;
+
+    public SESInboundParser() {
+        this(new SnsSignatureVerifier());
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public SESInboundParser(SnsSignatureVerifier signatures) {
+        this.signatures = signatures;
+    }
+
     @Override
     public String name() {
         return "ses";
@@ -60,11 +72,19 @@ public class SESInboundParser implements InboundEmailParser {
         String snsType = text(envelope, "Type");
 
         switch (snsType) {
-            case "SubscriptionConfirmation" ->
+            case "SubscriptionConfirmation" -> {
+                // The URL is handed on (and so logged) only when Amazon signed the message and it
+                // points at Amazon SNS; anything else is refused without repeating it.
+                String subscribeUrl = text(envelope, "SubscribeURL");
+                if (!signatures.verify(envelope) || !SnsSignatureVerifier.isSnsUrl(subscribeUrl)) {
+                    throw new IllegalArgumentException(
+                            "SNS subscription confirmation is not signed by Amazon SNS; ignored");
+                }
                 throw new SESSubscriptionConfirmationException(
                         text(envelope, "TopicArn"),
-                        text(envelope, "SubscribeURL"),
+                        subscribeUrl,
                         text(envelope, "Token"));
+            }
             case "Notification" -> { /* fall through */ }
             default -> throw new IllegalArgumentException(
                     "Unsupported SNS envelope type: " + snsType);
@@ -119,14 +139,16 @@ public class SESInboundParser implements InboundEmailParser {
                 references.isEmpty() ? null : references,
                 headers,
                 null,
-                authentication(notification)
+                // Verdicts count only when Amazon signed the notification. An unsigned or altered one
+                // is still processed as mail, without sender authentication.
+                signatures.verify(envelope) ? authentication(notification) : null
         );
     }
 
     /**
      * Sender authentication from the SES receipt verdicts ({@code receipt.spfVerdict},
-     * {@code dkimVerdict}, {@code dmarcVerdict}). The SNS notification is signed by AWS, so these
-     * are trusted; any {@code Authentication-Results} header inside the message is not read.
+     * {@code dkimVerdict}, {@code dmarcVerdict}). Used only for a notification whose SNS signature
+     * verifies; any {@code Authentication-Results} header inside the message is not read.
      */
     static SenderAuthentication.Result authentication(JsonNode notification) {
         JsonNode receipt = notification.path("receipt");

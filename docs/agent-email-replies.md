@@ -122,8 +122,11 @@ subdomain of it (DMARC's relaxed mode without the public suffix list).
 
 Which results count:
 
-- **SES receipt verdicts** always count. They come in the SNS notification,
-  which AWS signs.
+- **SES receipt verdicts** count when the SNS notification's signature
+  verifies (SignatureVersion 1 or 2, with the signing certificate fetched only
+  from `https://sns.<region>.amazonaws.com`). An unsigned or altered
+  notification is still taken as mail, but without its verdicts, so an agent
+  reply in it is rejected as `authentication_not_configured`.
 - **An `Authentication-Results` header** (Postmark, Mailgun) counts only
   when its authserv-id, the name at the start of the header, is listed in the
   trusted authserv-ids. Only the first such header on the message is read.

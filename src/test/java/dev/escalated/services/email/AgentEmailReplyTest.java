@@ -14,6 +14,8 @@ import dev.escalated.services.email.inbound.InboundEmailService;
 import dev.escalated.services.email.inbound.InboundEmailService.Outcome;
 import dev.escalated.services.email.inbound.InboundEmailService.ProcessResult;
 import dev.escalated.services.email.inbound.InboundMessage;
+import dev.escalated.services.email.inbound.SESInboundParser;
+import dev.escalated.services.email.inbound.SnsTestSigning;
 import jakarta.mail.internet.MimeMessage;
 import java.util.List;
 import java.util.Map;
@@ -32,6 +34,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 class AgentEmailReplyTest extends AgentReplyMailTestSupport {
 
     @Autowired private DepartmentRepository departments;
+    @Autowired private SESInboundParser sesParser;
 
     private long ticketCount() {
         return tickets.count();
@@ -173,6 +176,39 @@ class AgentEmailReplyTest extends AgentReplyMailTestSupport {
         assertThat(process(agentEmail(agentAddress(ticket, agent)).withAuthentication(ses)).outcome())
                 .isEqualTo(Outcome.REPLIED_TO_EXISTING);
         assertThat(replies(ticket)).hasSize(1);
+    }
+
+    /** An SES notification of the agent's reply, with passing receipt verdicts. */
+    private Map<String, Object> sesReply() throws Exception {
+        String message = new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(Map.of(
+                "mail", Map.of(
+                        "source", agent.getEmail(),
+                        "commonHeaders", Map.of("from", List.of(agent.getEmail()),
+                                "to", List.of(agentAddress(ticket, agent)), "subject", "RE: Printer on fire")),
+                "receipt", Map.of(
+                        "spfVerdict", Map.of("status", "PASS"),
+                        "dkimVerdict", Map.of("status", "PASS"),
+                        "dmarcVerdict", Map.of("status", "PASS")),
+                "content", java.util.Base64.getEncoder().encodeToString(
+                        "Content-Type: text/plain\r\n\r\nThe replacement ships Monday.".getBytes())));
+        return SnsTestSigning.notification(message);
+    }
+
+    @Test
+    void acceptsAReplyInASignedSesNotification() throws Exception {
+        properties.getEmail().getAgentReplies().setTrustedAuthservIds(List.of());
+        InboundMessage parsed = new SESInboundParser(SnsTestSigning.verifier()).parse(SnsTestSigning.sign(sesReply()));
+
+        assertThat(process(parsed).outcome()).isEqualTo(Outcome.REPLIED_TO_EXISTING);
+        assertThat(replies(ticket)).hasSize(1);
+    }
+
+    @Test
+    void rejectsAReplyInAnUnsignedSesNotificationAsAuthenticationNotConfigured() throws Exception {
+        properties.getEmail().getAgentReplies().setTrustedAuthservIds(List.of());
+        InboundMessage parsed = sesParser.parse(sesReply());
+
+        assertRejected(process(parsed), InboundEmailService.REJECT_AUTHENTICATION_NOT_CONFIGURED);
     }
 
     @Test
