@@ -64,6 +64,27 @@ class McpProtocolTest extends McpTestBase {
     }
 
     @Test
+    void stopsEveryTokenOfADeactivatedAgentOnTheApiMcpAndAttachments() throws Exception {
+        enable();
+        String staff = token(agent, "[\"agent\"]", null);
+        mvc.perform(get("/escalated/api/agent/tickets").header("Authorization", "Bearer " + staff)
+                .accept(MediaType.APPLICATION_JSON)).andExpect(status().isOk());
+
+        agent.setActive(false);
+        agents.save(agent);
+
+        mvc.perform(get("/escalated/api/agent/tickets").header("Authorization", "Bearer " + staff)
+                .accept(MediaType.APPLICATION_JSON)).andExpect(status().isUnauthorized());
+        for (String bearer : new String[] {staff, token}) {
+            mvc.perform(get("/escalated/api/attachments/999999999/download").header("Authorization", "Bearer " + bearer))
+                    .andExpect(status().isUnauthorized());
+        }
+        mvc.perform(rpcRequest(PING)).andExpect(status().isUnauthorized());
+        token = staff;
+        mvc.perform(rpcRequest(PING)).andExpect(status().isUnauthorized());
+    }
+
+    @Test
     void refusesATokenWhoseOwnerIsNoLongerAnAgent() throws Exception {
         enable();
         agent.setAgent(false);

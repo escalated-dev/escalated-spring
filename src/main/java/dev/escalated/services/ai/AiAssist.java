@@ -206,7 +206,7 @@ public class AiAssist {
 
     /** Untrusted text cannot open or close the blocks that mark it as data. */
     public static String fence(String text) {
-        return text == null ? "" : text.replaceAll("(?i)<(/?)\\s*(ticket|draft)\\b", "[$1$2");
+        return text == null ? "" : text.replaceAll("(?i)<\\s*(/?)\\s*(ticket|draft)\\b", "[$1$2");
     }
 
     private static String truncate(String text, int max) {
