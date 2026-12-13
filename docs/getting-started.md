@@ -2,6 +2,7 @@
 
 ## Requirements
 
+- `@escalated-dev/escalated` 0.12.14 or later for the shared agent and admin pages
 - Java 17+
 - Spring Boot 4.2.x (the current build uses 4.2.0)
 - A relational database (PostgreSQL, MySQL, or H2 for development)
@@ -27,7 +28,7 @@ repositories {
 }
 
 dependencies {
-    implementation("dev.escalated:escalated-spring:0.2.13")
+    implementation("dev.escalated:escalated-spring:0.2.15")
 }
 ```
 
@@ -37,7 +38,7 @@ Or `pom.xml`:
 <dependency>
     <groupId>dev.escalated</groupId>
     <artifactId>escalated-spring</artifactId>
-    <version>0.2.13</version>
+    <version>0.2.15</version>
 </dependency>
 ```
 
