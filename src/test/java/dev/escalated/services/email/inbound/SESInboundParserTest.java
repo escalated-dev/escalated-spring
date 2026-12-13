@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.escalated.services.email.SenderAuthentication;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -75,6 +76,14 @@ class SESInboundParserTest {
                 .isInstanceOf(IllegalArgumentException.class)
                 .isNotInstanceOf(SESSubscriptionConfirmationException.class)
                 .satisfies(ex -> assertThat(ex.getMessage()).doesNotContain(url));
+    }
+
+    @Test
+    void reportsMissingSesVerdictsIndependentlyOfTheHeaderTrustList() throws Exception {
+        var message = MAPPER.writeValueAsString(Map.of("mail", Map.of("source", "dana@example.com"), "receipt", Map.of()));
+        var parsed = parser.parse(SnsTestSigning.sign(SnsTestSigning.notification(message)));
+        assertThat(SenderAuthentication.evaluate(parsed.authentication(), "example.com", List.of("mx.example.com")))
+                .isEqualTo(SenderAuthentication.Verdict.NOT_CONFIGURED);
     }
 
     @Test

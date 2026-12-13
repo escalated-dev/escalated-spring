@@ -252,6 +252,25 @@ class AiDriversTest {
     }
 
     @Test
+    void stopsReadingAtTheProviderResponseLimit() throws Exception {
+        var http = new JdkAiHttp() {
+            @Override
+            int responseByteLimit() {
+                return 8;
+            }
+        };
+        try (FakeAiProvider provider = FakeAiProvider.start()) {
+            var request = new AiHttp.Request("GET", java.net.URI.create(provider.url("/models")),
+                    Map.of(), null, Duration.ofSeconds(5));
+            provider.respond(200, "12345678");
+            assertThat(http.send(request).body()).isEqualTo("12345678");
+            provider.respond(200, "123456789");
+            assertThatThrownBy(() -> http.send(request)).isInstanceOf(IOException.class)
+                    .hasMessageContaining("size limit");
+        }
+    }
+
+    @Test
     void theJdkTransportNeverFollowsRedirects() throws Exception {
         try (FakeAiProvider provider = FakeAiProvider.start()) {
             provider.respond(302, "");
