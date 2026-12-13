@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.15] - 2026-12-12
+
+AI assist (`ai_enabled`), the MCP server (`mcp_enabled`) and agent replies by email (`agent_replies_enabled`) are off by default. Enable each separately in the admin settings.
+
+The shared agent and admin pages require `@escalated-dev/escalated` 0.12.14 or later. Run Flyway V31 and V32 on PostgreSQL or MySQL for AI tables, API token kind and reply metadata.
+
+SES verifies SNS signatures. An inactive agent's credentials are refused on REST, MCP and attachments, and MCP tokens cannot download files. Mention recipients must be active staff who can see the ticket, and internal notes stay out of ticket email.
+
+`notify_agents_by_email` and `notify_requesters_by_email` control the ticket-mail recipients. The workflow `send_notification` email-delivery change applies to Laravel.
+
 ### Added
 - **Ticket email to agents and requesters** ([docs/ticket-email.md](docs/ticket-email.md)), after escalated-laravel's notifications and with its recipients. New ticket: the requester, and the assignee when it starts assigned. Public reply: an agent's or the system's reply goes to the requester; the assignee and followers get replies they did not write. Assignment: the new assignee, unless they assigned themselves. Status change: the requester and followers. Internal notes are never emailed, and nobody is emailed about their own action. Each recipient gets a message of their own with the ticket's `Message-ID` / `In-Reply-To` / `References` and, with `escalated.email.inbound-secret` set, the signed Reply-To (`reply+{id}.{hmac8}@domain`), built per recipient by the new `EmailService.replyToFor(ticketId, recipient)`. Mail is sent after commit on Spring's task executor.
 - **Settings:** `notify_agents_by_email` and `notify_requesters_by_email` (default off), with `escalated.email.notify-agents-by-email` / `escalated.email.notify-requesters-by-email` as the fallback. `Escalated/Admin/Settings/EmailSettings` gets `notifyAgentsByEmail` and `notifyRequestersByEmail` props and saves the fields when posted. New optional `escalated.email.from-address` and `escalated.email.app-url` (ticket links).

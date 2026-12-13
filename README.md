@@ -153,6 +153,8 @@
 
 ## Quick start
 
+The shared agent and admin pages require `@escalated-dev/escalated` 0.12.14 or later.
+
 ```bash
 git clone https://github.com/escalated-dev/escalated-spring.git
 cd escalated-spring
@@ -166,7 +168,7 @@ repositories {
 }
 
 dependencies {
-    implementation("dev.escalated:escalated-spring:0.2.14")
+    implementation("dev.escalated:escalated-spring:0.2.15")
 }
 ```
 
