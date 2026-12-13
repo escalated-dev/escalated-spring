@@ -205,6 +205,9 @@ public final class SenderAuthentication {
      */
     public static Verdict evaluate(Result authentication, String fromDomain, Collection<String> trustedAuthservIds) {
         boolean ses = authentication != null && SOURCE_SES.equals(authentication.source());
+        if (ses && authentication.spf() == null && authentication.dkim() == null && authentication.dmarc() == null) {
+            return Verdict.NOT_CONFIGURED;
+        }
         if (!ses) {
             if (trustedAuthservIds == null || trustedAuthservIds.isEmpty()) {
                 return Verdict.NOT_CONFIGURED;

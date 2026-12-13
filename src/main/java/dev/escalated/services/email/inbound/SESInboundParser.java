@@ -163,10 +163,12 @@ public class SESInboundParser implements InboundEmailParser {
             }
         }
         String source = text(mail, "source");
-        return SenderAuthentication.fromSesReceipt(verdict -> {
+        SenderAuthentication.Result result = SenderAuthentication.fromSesReceipt(verdict -> {
             JsonNode status = receipt.path(verdict).path("status");
             return status.isTextual() ? status.asText() : null;
         }, source.isEmpty() ? null : source, dkimSignatures);
+        return result != null ? result
+                : new SenderAuthentication.Result(SenderAuthentication.SOURCE_SES, null, null, null, null, List.of(), null, null);
     }
 
     private static JsonNode toJson(Object rawPayload) {
