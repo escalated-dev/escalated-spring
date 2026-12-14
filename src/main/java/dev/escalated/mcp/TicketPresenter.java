@@ -88,7 +88,7 @@ public class TicketPresenter {
 
         List<Map<String, Object>> messages = new ArrayList<>();
         String description = ticket.getBody();
-        if (total <= MAX_MESSAGES && description != null && !description.trim().isEmpty()) {
+        if (description != null && !description.trim().isEmpty()) {
             Map<String, Object> opening = new LinkedHashMap<>();
             opening.put("id", null);
             opening.put("type", "message");
