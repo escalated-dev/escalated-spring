@@ -165,11 +165,11 @@ repositories {
 }
 
 dependencies {
-    implementation("dev.escalated:escalated-spring:0.2.15")
+    implementation("dev.escalated:escalated-spring:0.2.16")
 }
 ```
 
-Ajoutez ensuite `implementation("dev.escalated:escalated-spring:0.2.15")` avec `mavenLocal()` à votre application et définissez `escalated.enabled=true`. Nécessite Java 17+ et Spring Boot 4.2. Le [guide de démarrage](../getting-started.md) couvre la configuration, la base de données et la connexion, et [les pages Inertia](../ui.md) activent les écrans partagés avec `escalated.ui.enabled=true`.
+Ajoutez ensuite `implementation("dev.escalated:escalated-spring:0.2.16")` avec `mavenLocal()` à votre application et définissez `escalated.enabled=true`. Nécessite Java 17+ et Spring Boot 4.2. Le [guide de démarrage](../getting-started.md) couvre la configuration, la base de données et la connexion, et [les pages Inertia](../ui.md) activent les écrans partagés avec `escalated.ui.enabled=true`.
 
 ## tiquettes, pièces jointes, historique d'activité
 

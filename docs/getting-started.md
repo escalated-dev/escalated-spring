@@ -28,7 +28,7 @@ repositories {
 }
 
 dependencies {
-    implementation("dev.escalated:escalated-spring:0.2.15")
+    implementation("dev.escalated:escalated-spring:0.2.16")
 }
 ```
 
@@ -38,7 +38,7 @@ Or `pom.xml`:
 <dependency>
     <groupId>dev.escalated</groupId>
     <artifactId>escalated-spring</artifactId>
-    <version>0.2.15</version>
+    <version>0.2.16</version>
 </dependency>
 ```
 
