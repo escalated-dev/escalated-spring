@@ -73,8 +73,23 @@ class InboundRedeliveryTest extends AgentReplyMailTestSupport {
         String payload = postmark("new-" + unique + "@customer.test", "support@" + DOMAIN, "Help " + unique,
                 "My order never came.", messageId(), null);
 
-        assertThat(deliver(payload).path("outcome").asText()).isEqualTo("created_new");
-        assertThat(deliver(payload).path("outcome").asText()).isNotBlank();
+        long before = tickets.count();
+        var first = deliver(payload);
+        var retry = deliver(payload);
+        assertThat(first.path("outcome").asText()).isEqualTo("created_new");
+        assertThat(retry.path("ticketId").asLong()).isPositive().isEqualTo(first.path("ticketId").asLong());
+        assertThat(tickets.count() - before).isEqualTo(1);
+    }
+
+    @Test
+    void differentSendersAndMissingIdsStayIndependent() throws Exception {
+        String id = messageId();
+        String address = "support@" + DOMAIN;
+        var first = deliver(postmark(customer, address, "Help", "First", id, null));
+        var other = deliver(postmark("other-" + unique + "@example.test", address, "Help", "Second", id, null));
+        assertThat(other.path("ticketId")).isNotEqualTo(first.path("ticketId"));
+        String blank = postmark(customer, address, "Help", "Without ID", " ", null);
+        assertThat(deliver(blank).path("ticketId")).isNotEqualTo(deliver(blank).path("ticketId"));
     }
 
     @Test
@@ -83,8 +98,11 @@ class InboundRedeliveryTest extends AgentReplyMailTestSupport {
                 "RE: Printer on fire", "Still on fire.", messageId(),
                 MessageIdUtil.buildMessageId(ticket.getId(), null, DOMAIN));
 
-        assertThat(deliver(payload).path("outcome").asText()).isEqualTo("replied_to_existing");
-        assertThat(deliver(payload).path("outcome").asText()).isNotBlank();
+        var first = deliver(payload);
+        var retry = deliver(payload);
+        assertThat(first.path("outcome").asText()).isEqualTo("replied_to_existing");
+        assertThat(retry.path("replyId").asLong()).isPositive().isEqualTo(first.path("replyId").asLong());
+        assertThat(replies(ticket)).hasSize(1);
     }
 
     @Test
