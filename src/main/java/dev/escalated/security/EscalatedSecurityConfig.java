@@ -199,6 +199,12 @@ public class EscalatedSecurityConfig {
     @Order(1)
     public SecurityFilterChain escalatedApiSecurityFilterChain(HttpSecurity http) throws Exception {
         access(http).securityMatcher("/escalated/api/**")
+                .exceptionHandling(errors -> errors.defaultAccessDeniedHandlerFor((request, response, error) -> {
+                    response.setStatus(403);
+                    response.setContentType("application/json");
+                    response.getWriter().write("{\"message\":\"This action is unauthorized.\"}");
+                }, request -> RoutePermissions.isStaffPath(request.getRequestURI().substring(request.getContextPath().length()))
+                        && request.getRequestURI().contains("/api/v1/")))
                 .csrf(csrf -> csrf.disable())
                 .sessionManagement(
                         session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
@@ -225,6 +231,12 @@ public class EscalatedSecurityConfig {
                                     // Being logged in is not being staff. The same two
                                     // gates as every other Escalated host: admin, and
                                     // agent-or-admin.
+                                    .requestMatchers(org.springframework.http.HttpMethod.DELETE, "/escalated/api/v1/tickets/**")
+                                    .access(authorization.admin())
+                                    .requestMatchers("/escalated/api/v1/tickets/**", "/escalated/api/v1/agents",
+                                            "/escalated/api/v1/departments", "/escalated/api/v1/macros",
+                                            "/escalated/api/v1/canned-responses")
+                                    .access(authorization.agent())
                                     .requestMatchers("/escalated/api/admin/**")
                                     .access(authorization.admin())
                                     .requestMatchers("/escalated/api/agent/**")

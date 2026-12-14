@@ -94,7 +94,7 @@ public class MacroService {
                 switch (type) {
                     case "set_status" -> setStatus(ticketId, value, actorEmail);
                     case "set_priority" -> ticketService.update(
-                            ticketId, null, null, TicketPriority.valueOf(value));
+                            ticketId, null, null, TicketPriority.valueOf(value.trim().toUpperCase(Locale.ROOT)));
                     case "add_reply" -> ticketService.addReply(
                             ticketId, value, "System", actorEmail, "agent", false);
                     case "add_internal_note" -> ticketService.addReply(
