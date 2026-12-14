@@ -1,5 +1,10 @@
 # Connect an AI assistant (MCP)
 
+When built-in roles are off, register a `dev.escalated.security.StaffPermissions`
+bean to supply permission slugs for the authenticated principal. Staff REST
+and MCP share these grants. An empty set denies permissioned actions.
+Without the bean, the existing staff gate continues to apply.
+
 Agents can connect their own AI assistant (Claude Code, Claude Desktop,
 Cursor, VS Code and other MCP clients) to Escalated. The assistant reads and
 works tickets as that agent, through a remote
