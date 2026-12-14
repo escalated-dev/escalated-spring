@@ -34,6 +34,9 @@ public class ApiToken extends BaseEntity {
     @Column(name = "kind", length = 32)
     private String kind;
 
+    @Column(name = "extension_id", length = 32)
+    private String extensionId;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "agent_id")
     private AgentProfile agent;
@@ -53,6 +56,14 @@ public class ApiToken extends BaseEntity {
 
     public void setTokenHash(String tokenHash) {
         this.tokenHash = tokenHash;
+    }
+
+    public String getExtensionId() {
+        return extensionId;
+    }
+
+    public void setExtensionId(String extensionId) {
+        this.extensionId = extensionId;
     }
 
     public String getKind() {

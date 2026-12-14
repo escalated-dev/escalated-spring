@@ -44,7 +44,7 @@ public class ApiTokenAuthenticationFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        return path(request).startsWith(HOST_AUTH_PATH);
+        return path(request).startsWith(HOST_AUTH_PATH) || path(request).equals("/escalated/api/v1/meta");
     }
 
     private static String path(HttpServletRequest request) {

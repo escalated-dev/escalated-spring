@@ -163,6 +163,7 @@ public class ApiTokenAdminService {
         view.put("created_at", token.getCreatedAt());
         // null for a staff API token, "mcp" for one made on the Connect an AI assistant page.
         view.put("kind", token.getKind());
+        view.put("extension_id", token.getExtensionId());
         return view;
     }
 

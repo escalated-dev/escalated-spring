@@ -1,5 +1,6 @@
 package dev.escalated.security;
 
+import dev.escalated.config.EscalatedProperties;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -25,9 +26,15 @@ public class EnsureAccessFeaturesFilter extends OncePerRequestFilter {
     static final Map<String, List<String>> ROUTES = routes();
 
     private final AccessFeatures features;
+    private final EscalatedProperties properties;
 
     public EnsureAccessFeaturesFilter(AccessFeatures features) {
+        this(features, new EscalatedProperties());
+    }
+
+    EnsureAccessFeaturesFilter(AccessFeatures features, EscalatedProperties properties) {
         this.features = features;
+        this.properties = properties;
     }
 
     private static Map<String, List<String>> routes() {
@@ -59,7 +66,13 @@ public class EnsureAccessFeaturesFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
-        String feature = featureOf(request.getRequestURI().substring(request.getContextPath().length()));
+        String path = request.getRequestURI().substring(request.getContextPath().length());
+        if (properties.getUi().isEnabled() && (path.equals("/escalated/agent/connect-extension")
+                || path.startsWith("/escalated/agent/connect-extension/"))
+                && !ExtensionConsent.allow(request, response)) {
+            return;
+        }
+        String feature = featureOf(path);
         if (feature != null && !features.enabled(feature)) {
             response.setStatus(HttpServletResponse.SC_NOT_FOUND);
             response.setContentType(MediaType.APPLICATION_JSON_VALUE);
