@@ -195,6 +195,24 @@ class McpToolsTest extends McpTestBase {
     }
 
     @Test
+    void keepsTheOpeningMessageBeforeTheLatest100Replies() throws Exception {
+        for (int i = 0; i <= 100; i++) {
+            tickets.addReply(ticket.getId(), "Reply " + i, "Agent Smith",
+                    "smith-" + unique + "@example.com", "agent", false);
+        }
+
+        JsonNode detail = ok("get_ticket", Map.of("reference", ticket.getTicketNumber()));
+        JsonNode messages = detail.get("messages");
+        assertThat(messages).hasSize(101);
+        assertThat(messages.get(0).get("id").isNull()).isTrue();
+        assertThat(messages.get(0).get("body").asText()).isEqualTo("My printer jams on page two.");
+        for (int i = 1; i <= 100; i++) {
+            assertThat(messages.get(i).get("body").asText()).isEqualTo("Reply " + i);
+        }
+        assertThat(detail.get("messages_omitted").asInt()).isEqualTo(1);
+    }
+
+    @Test
     void readsATicketWithItsConversationInOrderAndInternalNotesMarked() throws Exception {
         tickets.addReply(ticket.getId(), "Have you tried <i>turning it off</i>?", "Agent Smith",
                 "smith-" + unique + "@example.com", "agent", false);

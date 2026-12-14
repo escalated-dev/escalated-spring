@@ -76,7 +76,7 @@ public class TicketPresenter {
     }
 
     /**
-     * The summary plus the conversation, oldest first: the opening message (when every reply fits),
+     * The summary plus the conversation, oldest first: the opening message when present,
      * then the last {@value #MAX_MESSAGES} replies and internal notes (marked).
      */
     public Map<String, Object> detail(Ticket ticket, List<Reply> replies) {
@@ -88,7 +88,7 @@ public class TicketPresenter {
 
         List<Map<String, Object>> messages = new ArrayList<>();
         String description = ticket.getBody();
-        if (total <= MAX_MESSAGES && description != null && !description.trim().isEmpty()) {
+        if (description != null && !description.trim().isEmpty()) {
             Map<String, Object> opening = new LinkedHashMap<>();
             opening.put("id", null);
             opening.put("type", "message");
