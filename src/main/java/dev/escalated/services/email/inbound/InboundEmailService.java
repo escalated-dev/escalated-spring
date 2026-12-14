@@ -237,15 +237,9 @@ public class InboundEmailService {
     // ---- Agent reply by email ----------------------------------------------------------------------
 
     /**
-     * The agent Reply-To this message was sent to, if any. Only looked for while agent replies are
-     * on and an inbound secret is set; otherwise such a message takes the path it always did. The
-     * shape is enough to claim the message: whether the MAC is valid is decided in
-     * {@link #processAgentReply}, so a forged address is rejected rather than opening a ticket.
+     * Reserve old agent addresses even after the host turns off replies.
      */
     private String agentReplyAddress(InboundMessage message) {
-        if (replySettings == null || !replySettings.agentRepliesActive()) {
-            return null;
-        }
         for (String address : message.recipientAddresses()) {
             if (MessageIdUtil.isAgentReplyTo(address)) {
                 return address;
@@ -284,6 +278,9 @@ public class InboundEmailService {
             return new ProcessResult(Outcome.IGNORED, null, null, List.of());
         }
 
+        if (replySettings == null || !replySettings.agentRepliesActive()) {
+            return rejectAgentReply(REJECT_INVALID_ADDRESS, null, null, null);
+        }
         Optional<AgentReplyTarget> verified = MessageIdUtil.verifyAgentReplyTo(address, replySettings.inboundSecret());
         if (verified.isEmpty()) {
             return rejectAgentReply(REJECT_INVALID_ADDRESS, null, null, null);

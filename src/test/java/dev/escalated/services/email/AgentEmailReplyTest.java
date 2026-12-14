@@ -444,17 +444,17 @@ class AgentEmailReplyTest extends AgentReplyMailTestSupport {
     }
 
     @Test
-    void takesTodaysPathForAnAgentAddressWhileTheFeatureIsOff() {
+    void reservesAgentAddressesWhileTheFeatureIsOff() {
         properties.getEmail().getAgentReplies().setEnabled(false);
         long before = ticketCount();
 
         ProcessResult result = process(agentEmail(agentAddress(ticket, agent)));
-        createdTickets.add(result.ticketId());
+        if (result.outcome() == Outcome.CREATED_NEW) {
+            createdTickets.add(result.ticketId());
+        }
 
-        // Exactly as before this feature: an unrecognised address opens a ticket.
-        assertThat(result.outcome()).isEqualTo(Outcome.CREATED_NEW);
-        assertThat(ticketCount()).isEqualTo(before + 1);
-        assertThat(replies(ticket)).isEmpty();
+        assertRejected(result, InboundEmailService.REJECT_INVALID_ADDRESS);
+        assertThat(ticketCount()).isEqualTo(before);
     }
 
     @Test
