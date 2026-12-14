@@ -53,7 +53,7 @@ public class EnforceRoutePermissionsFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
         String path = request.getRequestURI().substring(request.getContextPath().length());
-        if (!access.enforced() || !RoutePermissions.isStaffPath(path)) {
+        if (!access.checksRoute(path) || !RoutePermissions.isStaffPath(path)) {
             chain.doFilter(request, response);
             return;
         }
@@ -77,7 +77,8 @@ public class EnforceRoutePermissionsFilter extends OncePerRequestFilter {
         }
 
         List<String> required = RoutePermissions.required(request.getMethod(), path, input, this::solved);
-        if (required == null || !access.allows(user, required)) {
+        var granted = access.staffPermissions(user);
+        if (required == null || granted == null || !granted.containsAll(required)) {
             forbid(response);
             return;
         }

@@ -165,7 +165,7 @@ public class McpServer {
 
     /** Null while roles and permissions is off. */
     private Collection<String> granted(McpCaller caller) {
-        return access.enforced() ? access.permissionsOf(caller.authentication()) : null;
+        return access.staffPermissions(caller.authentication());
     }
 
     private static String json(Object value) {
