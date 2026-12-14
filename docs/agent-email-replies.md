@@ -83,8 +83,13 @@ reply (`Auto-Submitted` other than `no`, `Precedence: bulk`, `junk` or
 Identity comes from the signed address. `From` and sender authentication only
 confirm it.
 
-This port has no table of inbound messages, so nothing is stored for a
-rejected message. The webhook answers `{"outcome": "rejected", "reason": "..."}`
+Migration V33 adds delivery receipts. Spring stores a hash of the normalized
+sender and Message-ID together with the outcome and record IDs in the same
+transaction as the ticket or reply. Retries return the saved result without
+repeating attachment downloads or rejection notices. Messages with no ID
+are handled independently. A failed transaction leaves the delivery retryable.
+
+For rejected messages the webhook answers `{"outcome": "rejected", "reason": "..."}`
 and the rejection is logged as a warning with the ticket and profile ids. The
 notice goes to the email stored on the profile, never to the `From` address,
 at most three per person per hour, and only while notices are on. It is

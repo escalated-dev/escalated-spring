@@ -93,6 +93,12 @@ public class InboundEmailService {
     private final ObjectProvider<UiRoutes> routes;
     private final AgentReplyNoticeLimiter noticeLimiter;
     private final EscalatedProperties properties;
+    private InboundDeliveries deliveries;
+
+    @Autowired
+    void setDeliveries(InboundDeliveries deliveries) {
+        this.deliveries = deliveries;
+    }
 
     /** Without agent reply by email: requester replies and new tickets only. */
     public InboundEmailService(InboundEmailRouter router, TicketService ticketService) {
@@ -149,6 +155,10 @@ public class InboundEmailService {
      * and the matched ticket is left untouched.
      */
     public ProcessResult process(InboundMessage message) {
+        return deliveries == null ? route(message) : deliveries.once(message, () -> route(message));
+    }
+
+    private ProcessResult route(InboundMessage message) {
         String agentAddress = agentReplyAddress(message);
         if (agentAddress != null) {
             return processAgentReply(message, agentAddress);
