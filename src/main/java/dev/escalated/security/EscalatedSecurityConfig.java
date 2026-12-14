@@ -63,7 +63,7 @@ public class EscalatedSecurityConfig {
         this.apiTokenFilter = apiTokenFilter;
         this.authorization = authorization;
         this.properties = properties;
-        this.accessFeaturesFilter = new EnsureAccessFeaturesFilter(accessFeatures);
+        this.accessFeaturesFilter = new EnsureAccessFeaturesFilter(accessFeatures, properties);
         this.routePermissionsFilter = new EnforceRoutePermissionsFilter(accessControl, ticketStatuses);
         this.twoFactorFilter = new RequireTwoFactorFilter(twoFactor);
     }
@@ -217,7 +217,7 @@ public class EscalatedSecurityConfig {
                                     // The JSON auth endpoints carry tokens the host issued
                                     // and check them through the host's
                                     // EscalatedApiAuthenticator, answering 401 themselves.
-                                    .requestMatchers("/escalated/api/v1/auth/**")
+                                    .requestMatchers("/escalated/api/v1/auth/**", "/escalated/api/v1/meta")
                                     .permitAll()
                                     // Mobile guests hold a grant or an emailed code, never a principal.
                                     .requestMatchers("/escalated/api/v1/mobile/guest/**")

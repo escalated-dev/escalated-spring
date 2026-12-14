@@ -176,7 +176,7 @@ public class McpServer {
         }
     }
 
-    static String version() {
+    public static String version() {
         String version = McpServer.class.getPackage() == null ? null : McpServer.class.getPackage().getImplementationVersion();
         if (version == null || version.isBlank()) {
             return "dev";
