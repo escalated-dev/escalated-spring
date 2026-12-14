@@ -2,6 +2,7 @@ package dev.escalated.mcp;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import dev.escalated.security.StaffPermissions;
@@ -30,6 +31,16 @@ class HostStaffPermissionsTest extends McpTestBase {
     void deniesListingWithoutViewWhenRolesAreOff() throws Exception {
         String cli = (String) apiTokens.createToken("cli", agent.getId(), "*", null).get("plainTextToken");
         mvc.perform(get("/escalated/api/agent/tickets").header("Authorization", "Bearer " + cli))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void checksVersionedStaffReadsAndCloseWhenRolesAreOff() throws Exception {
+        String bearer = "Bearer " + token(agent, "*", null);
+        mvc.perform(get("/escalated/api/v1/tickets").header("Authorization", bearer))
+                .andExpect(status().isForbidden());
+        mvc.perform(patch("/escalated/api/v1/tickets/ESC-123/status").header("Authorization", bearer)
+                        .contentType("application/json").content("{\"status\":\"closed\"}"))
                 .andExpect(status().isForbidden());
     }
 

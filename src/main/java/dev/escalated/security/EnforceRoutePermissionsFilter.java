@@ -87,7 +87,8 @@ public class EnforceRoutePermissionsFilter extends OncePerRequestFilter {
 
     private static boolean decidedByBody(String path, List<String> mapped) {
         String route = RoutePermissions.normalize(path);
-        return mapped.contains("ticket.edit") || route.endsWith("/tickets/bulk") || route.endsWith("/replies");
+        return mapped.contains("ticket.edit") || route.endsWith("/tickets/bulk") || route.endsWith("/replies")
+                || route.endsWith("/reply");
     }
 
     private Boolean solved(String slug) {

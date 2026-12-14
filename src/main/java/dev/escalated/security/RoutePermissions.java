@@ -46,7 +46,8 @@ public final class RoutePermissions {
     /** The path prefixes whose routes are staff routes, and so must be mapped. */
     public static final List<String> STAFF_PREFIXES = List.of(
             "/escalated/admin", "/escalated/agent", "/escalated/api/admin", "/escalated/api/agent",
-            "/escalated/api/plugins");
+            "/escalated/api/plugins", "/escalated/api/v1/tickets", "/escalated/api/v1/agents",
+            "/escalated/api/v1/departments", "/escalated/api/v1/macros", "/escalated/api/v1/canned-responses");
 
     private static final String A = "/escalated/admin";
     private static final String G = "/escalated/agent";
@@ -121,6 +122,8 @@ public final class RoutePermissions {
         } else if (regex(API_G + "/tickets/*/replies").matcher(route).matches() && "POST".equalsIgnoreCase(method)
                 && truthy(body.get("internal"))) {
             required = new ArrayList<>(List.of("reply.create_internal"));
+        } else if (route.endsWith("/reply") && truthy(body.get("is_internal_note"))) {
+            required.add("reply.create_internal");
         } else if (required.contains("ticket.edit")) {
             required.addAll(closing(body.get("status"), solved));
         }
@@ -213,6 +216,16 @@ public final class RoutePermissions {
         map.add(e("*", A + "/settings/two-factor/**", List.of()));
 
         // ---- Tickets: the admin and agent pages ------------------------------
+        String api = "/escalated/api/v1";
+        map.add(e("GET", api + "/{agents,departments,tickets}", VIEW));
+        map.add(e("GET", api + "/{macros,canned-responses}", "macro.view"));
+        map.add(e("GET", api + "/tickets/*", VIEW));
+        map.add(e("POST", api + "/tickets", "ticket.create"));
+        map.add(e("PATCH", api + "/tickets/*/{status,priority}", EDIT));
+        map.add(e("POST", api + "/tickets/*/reply", "reply.create"));
+        map.add(e("POST", api + "/tickets/*/macro", "macro.view", "ticket.edit"));
+        map.add(e("POST", api + "/tickets/*/assign", "ticket.assign"));
+        map.add(e("DELETE", api + "/tickets/*", "ticket.delete"));
         map.add(e("GET", G, VIEW));
         map.add(e("POST", STAFF + "/tickets/bulk", VIEW)); // plus each action's, see required()
         map.add(e("GET", A + "/agents/search", VIEW)); // the composer's mention picker, as Laravel

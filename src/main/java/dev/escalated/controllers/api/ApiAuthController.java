@@ -72,7 +72,15 @@ public class ApiAuthController {
         return ResponseEntity.ok(Map.of("data", Map.of("success", true)));
     }
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private ExtensionAuthController extensions;
+
     @PostMapping("/validate")
+    public ResponseEntity<?> validateRequest(@RequestBody(required = false) Map<String, Object> body,
+            jakarta.servlet.http.HttpServletRequest request, jakarta.servlet.http.HttpServletResponse response) {
+        return body == null ? extensions.validate(request, response) : validate(body);
+    }
+
     public ResponseEntity<?> validate(@RequestBody(required = false) Map<String, Object> body) {
         Object token = body == null ? null : body.get("token");
         if (token == null || token.toString().isEmpty()) {

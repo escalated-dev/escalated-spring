@@ -51,6 +51,28 @@ public class ExtensionAuthController {
                 .body(Map.of("message", "Too many requests.", "retry_after", retry));
     }
 
+    ResponseEntity<?> validate(HttpServletRequest request, HttpServletResponse response) {
+        var limited = limit(request, response, "validate", 60);
+        if (limited != null) {
+            return limited;
+        }
+        var token = extensions.current(request.getHeader("Authorization"));
+        if (token == null) {
+            return ResponseEntity.status(401).body(Map.of("message", "Unauthenticated."));
+        }
+        var owner = token.getAgent();
+        var abilities = dev.escalated.security.EscalatedAuthorization.abilitiesOf(token.getAbilities());
+        boolean all = abilities.contains("*");
+        var data = new LinkedHashMap<String, Object>();
+        data.put("user", Map.of("id", owner.getId(), "name", owner.getName(), "email", owner.getEmail()));
+        data.put("abilities", abilities);
+        data.put("is_agent", all || abilities.contains("agent"));
+        data.put("is_admin", owner.isAdmin() && (all || abilities.contains("admin")));
+        data.put("token_name", token.getName());
+        data.put("expires_at", token.getExpiresAt());
+        return ResponseEntity.ok(data);
+    }
+
     @GetMapping("/meta")
     public ResponseEntity<?> meta(HttpServletRequest request, HttpServletResponse response) {
         response.addHeader("Vary", "Authorization");
@@ -63,7 +85,13 @@ public class ExtensionAuthController {
         Map<String, Object> info = new LinkedHashMap<>();
         info.put("backend", "spring");
         info.put("api_version", "1.0");
-        info.put("features", enabled ? List.of("auth.exchange", "auth.revoke") : List.of("auth.revoke"));
+        var features = new java.util.ArrayList<>(List.of("auth.revoke", "macros", "canned_responses",
+                "tickets.macro", "tickets.open_filter", "tickets.last_customer_reply_at", "tickets.updated_since",
+                "tickets.create"));
+        if (enabled) {
+            features.add("auth.exchange");
+        }
+        info.put("features", features);
         info.put("connect_url", enabled ? path + "connect-extension" : null);
         info.put("web_url_template", path + "tickets/{reference}");
         if (extensions.current(request.getHeader("Authorization")) != null) {

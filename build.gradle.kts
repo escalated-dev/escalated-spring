@@ -159,6 +159,10 @@ val databaseEnvironment = listOf(
 // that silently fell back to H2". A command-line property cannot be stale.
 val expectedDatabase = providers.gradleProperty("database").getOrElse("h2")
 
+if (providers.gradleProperty("conformance").isPresent) {
+    sourceSets.test { java.srcDir("src/conformance/java") }
+}
+
 tasks.withType<Test> {
     useJUnitPlatform()
 

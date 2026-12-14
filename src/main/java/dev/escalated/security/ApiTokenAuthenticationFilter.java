@@ -3,6 +3,8 @@ package dev.escalated.security;
 import dev.escalated.models.AgentProfile;
 import dev.escalated.models.ApiToken;
 import dev.escalated.services.ApiTokenService;
+import dev.escalated.services.ratelimit.GuestRateLimitStore;
+import dev.escalated.services.ratelimit.InMemoryGuestRateLimitStore;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -37,6 +39,8 @@ public class ApiTokenAuthenticationFilter extends OncePerRequestFilter {
     public static final String TOKEN_ID_ATTRIBUTE = ApiTokenAuthenticationFilter.class.getName() + ".TOKEN_ID";
 
     private final ApiTokenService apiTokenService;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private GuestRateLimitStore limits = new InMemoryGuestRateLimitStore();
 
     public ApiTokenAuthenticationFilter(ApiTokenService apiTokenService) {
         this.apiTokenService = apiTokenService;
@@ -91,6 +95,20 @@ public class ApiTokenAuthenticationFilter extends OncePerRequestFilter {
                 return;
             }
 
+            if (path(request).startsWith("/escalated/api/v1/") && RoutePermissions.isStaffPath(path(request))) {
+                var hit = limits.increment("staff:" + apiToken.getId(), java.time.Duration.ofMinutes(1));
+                response.setHeader("Cache-Control", "no-store");
+                response.setHeader("X-RateLimit-Limit", "60");
+                response.setHeader("X-RateLimit-Remaining", String.valueOf(Math.max(0, 60 - hit.count())));
+                if (hit.count() > 60) {
+                    long retry = Math.max(1, (hit.resetsIn().toMillis() + 999) / 1000);
+                    response.setStatus(429);
+                    response.setHeader("Retry-After", String.valueOf(retry));
+                    response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+                    response.getWriter().write("{\"message\":\"Too many requests.\",\"retry_after\":" + retry + "}");
+                    return;
+                }
+            }
             SecurityContextHolder.getContext().setAuthentication(auth);
             request.setAttribute(TOKEN_ID_ATTRIBUTE, apiToken.getId());
         }
