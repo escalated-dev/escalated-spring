@@ -168,7 +168,7 @@ repositories {
 }
 
 dependencies {
-    implementation("dev.escalated:escalated-spring:0.2.15")
+    implementation("dev.escalated:escalated-spring:0.2.16")
 }
 ```
 

@@ -19,7 +19,7 @@ plugins {
 }
 
 group = "dev.escalated"
-version = "0.2.15"
+version = "0.2.16"
 
 // Security patches ahead of what Boot 4.2.0 manages (Jackson 2 2.21.8, Jackson 3
 // 3.1.8, Tomcat 11.0.27). Keep each Jackson family aligned rather than

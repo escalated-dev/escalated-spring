@@ -165,11 +165,11 @@ repositories {
 }
 
 dependencies {
-    implementation("dev.escalated:escalated-spring:0.2.15")
+    implementation("dev.escalated:escalated-spring:0.2.16")
 }
 ```
 
-然后在你的应用中添加 `implementation("dev.escalated:escalated-spring:0.2.15")` 和 `mavenLocal()`，并设置 `escalated.enabled=true`。需要 Java 17+ 和 Spring Boot 4.2。[入门指南](../getting-started.md)介绍了配置、数据库和登录，[Inertia 页面](../ui.md)说明如何用 `escalated.ui.enabled=true` 启用共享界面。
+然后在你的应用中添加 `implementation("dev.escalated:escalated-spring:0.2.16")` 和 `mavenLocal()`，并设置 `escalated.enabled=true`。需要 Java 17+ 和 Spring Boot 4.2。[入门指南](../getting-started.md)介绍了配置、数据库和登录，[Inertia 页面](../ui.md)说明如何用 `escalated.ui.enabled=true` 启用共享界面。
 
 ## 签、附件、活动时间线
 
