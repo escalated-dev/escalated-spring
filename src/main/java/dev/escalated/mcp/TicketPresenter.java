@@ -76,7 +76,7 @@ public class TicketPresenter {
     }
 
     /**
-     * The summary plus the conversation, oldest first: the opening message (when every reply fits),
+     * The summary plus the conversation, oldest first: the opening message when present,
      * then the last {@value #MAX_MESSAGES} replies and internal notes (marked).
      */
     public Map<String, Object> detail(Ticket ticket, List<Reply> replies) {
