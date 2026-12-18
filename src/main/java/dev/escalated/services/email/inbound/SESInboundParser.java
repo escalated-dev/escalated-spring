@@ -51,6 +51,9 @@ public class SESInboundParser implements InboundEmailParser {
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     private final SnsSignatureVerifier signatures;
+    private final SesStorage storage;
+    private final String bucket;
+    private final String topic;
 
     public SESInboundParser() {
         this(new SnsSignatureVerifier());
@@ -58,7 +61,15 @@ public class SESInboundParser implements InboundEmailParser {
 
     @org.springframework.beans.factory.annotation.Autowired
     public SESInboundParser(SnsSignatureVerifier signatures) {
+        this(signatures, new SesStorage(System.getenv()), System.getenv("ESCALATED_SES_S3_BUCKET"),
+                System.getenv("ESCALATED_SES_TOPIC_ARN"));
+    }
+
+    SESInboundParser(SnsSignatureVerifier signatures, SesStorage storage, String bucket, String topic) {
         this.signatures = signatures;
+        this.storage = storage;
+        this.bucket = bucket;
+        this.topic = topic;
     }
 
     @Override
@@ -125,7 +136,21 @@ public class SESInboundParser implements InboundEmailParser {
             references = headers.getOrDefault("References", "");
         }
 
-        BodyParts body = extractBody(notification.path("content").asText(""));
+        boolean verified = signatures.verify(envelope);
+        JsonNode action = notification.path("receipt").path("action");
+        String content = notification.path("content").asText("");
+        BodyParts body;
+        if (content.isEmpty() && "S3".equals(text(action, "type")) && bucket != null
+                && !bucket.isBlank() && bucket.equals(text(action, "bucketName"))) {
+            if (!verified || topic == null || topic.isBlank() || !topic.equals(text(envelope, "TopicArn"))) {
+                throw new IllegalStateException("SES storage requires a verified notification from the configured topic");
+            }
+            body = parseMime(storage.read(bucket, text(action, "objectKey")));
+        } else if ("UTF-8".equalsIgnoreCase(text(action, "encoding"))) {
+            body = parseMime(content.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        } else {
+            body = extractBody(content);
+        }
 
         return new InboundMessage(
                 from.email(),
@@ -141,7 +166,7 @@ public class SESInboundParser implements InboundEmailParser {
                 null,
                 // Verdicts count only when Amazon signed the notification. An unsigned or altered one
                 // is still processed as mail, without sender authentication.
-                signatures.verify(envelope) ? authentication(notification) : null
+                verified ? authentication(notification) : null
         );
     }
 
@@ -255,6 +280,10 @@ public class SESInboundParser implements InboundEmailParser {
             return new BodyParts(null, null);
         }
 
+        return parseMime(raw);
+    }
+
+    private static BodyParts parseMime(byte[] raw) {
         try {
             Session session = Session.getDefaultInstance(new Properties(), null);
             MimeMessage msg = new MimeMessage(session, new ByteArrayInputStream(raw));

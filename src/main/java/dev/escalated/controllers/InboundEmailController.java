@@ -81,6 +81,11 @@ public class InboundEmailController {
         InboundMessage message;
         try {
             message = parser.parse(payload);
+        } catch (IllegalStateException ex) {
+            if ("ses".equals(adapter)) {
+                return ResponseEntity.status(500).body(Map.of("error", "stored message unavailable"));
+            }
+            return ResponseEntity.badRequest().body(Map.of("error", "invalid payload"));
         } catch (RuntimeException ex) {
             log.warn("[InboundEmailController] parse failed for {}: {}", adapter, ex.getMessage());
             return ResponseEntity.badRequest().body(Map.of("error", "invalid payload"));

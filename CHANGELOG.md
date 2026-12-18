@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Read inbound SES messages from a configured S3 bucket. Failed reads return HTTP 500 so SNS can retry. See [setup](docs/inbound-email.md#ses-mail-stored-in-s3).
+
 ### Fixed
 
 - Keep live chat events off the ticket email queue so delayed workers cannot send them after a chat ends.
