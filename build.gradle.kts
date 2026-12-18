@@ -89,7 +89,7 @@ dependencies {
     // Single sign-on: XML signatures for SAML (Apache Santuario), JWT (Nimbus JOSE), and the
     // OAuth 2 / OIDC authorization-code exchange with PKCE (Nimbus OAuth 2.0 SDK).
     implementation("org.apache.santuario:xmlsec:4.0.4")
-    implementation("com.nimbusds:nimbus-jose-jwt:10.11")
+    implementation("com.nimbusds:nimbus-jose-jwt:10.11.1")
     implementation("com.nimbusds:oauth2-oidc-sdk:11.39.1")
 
     implementation("org.flywaydb:flyway-core")
