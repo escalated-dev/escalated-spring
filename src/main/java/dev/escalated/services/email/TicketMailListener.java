@@ -4,6 +4,7 @@ import dev.escalated.events.ReplyEvent;
 import dev.escalated.events.TicketEvent;
 import dev.escalated.models.Reply;
 import dev.escalated.models.Ticket;
+import dev.escalated.models.TicketStatus;
 import dev.escalated.services.ImportContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -56,7 +57,10 @@ public class TicketMailListener {
             if (reply == null || reply.getId() == null || reply.isInternal() || reply.getTicket() == null) {
                 return;
             }
-            notifier.dispatch(TicketMailNotifier.Job.reply(reply.getTicket().getId(), reply.getId()));
+            // A queued job could otherwise run after the chat has ended.
+            if (reply.getTicket().getStatus() != TicketStatus.LIVE) {
+                notifier.dispatch(TicketMailNotifier.Job.reply(reply.getTicket().getId(), reply.getId()));
+            }
         } catch (RuntimeException failed) {
             log.warn("Escalated could not queue reply email: {}", failed.getMessage());
         }
@@ -65,7 +69,7 @@ public class TicketMailListener {
     /** The job for a ticket event, or null when the event sends no email. */
     static TicketMailNotifier.Job job(TicketEvent event) {
         Ticket ticket = event.getTicket();
-        if (ticket == null || ticket.getId() == null) {
+        if (ticket == null || ticket.getId() == null || ticket.getStatus() == TicketStatus.LIVE) {
             return null;
         }
         return switch (event.getType()) {
