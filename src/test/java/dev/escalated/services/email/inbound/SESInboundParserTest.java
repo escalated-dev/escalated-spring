@@ -42,6 +42,43 @@ class SESInboundParserTest {
     }
 
     @Test
+    void storedMessageRequiresVerifiedTopicBeforeReading() throws Exception {
+        String message = MAPPER.writeValueAsString(Map.of("mail", Map.of(),
+                "receipt", Map.of("action", Map.of("type", "S3",
+                        "bucketName", "mail.example.org", "objectKey", "inbound/1"))));
+        Map<String, Object> envelope = SnsTestSigning.notification(message);
+        SesStorage storage = org.mockito.Mockito.mock(SesStorage.class);
+        SESInboundParser reader = new SESInboundParser(SnsTestSigning.verifier(), storage,
+                "mail.example.org", envelope.get("TopicArn").toString());
+        assertThatThrownBy(() -> reader.parse(envelope)).isInstanceOf(IllegalStateException.class);
+        org.mockito.Mockito.verifyNoInteractions(storage);
+        org.mockito.Mockito.when(storage.read("mail.example.org", "inbound/1")).thenReturn(
+                "Content-Type: text/plain\r\n\r\nHello".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        assertThat(reader.parse(SnsTestSigning.sign(envelope)).bodyText()).isEqualTo("Hello");
+    }
+
+    @Test
+    void storageSignsTheExactKeyAndRejectsPartialContent() throws Exception {
+        var connection = org.mockito.Mockito.mock(java.net.HttpURLConnection.class);
+        org.mockito.Mockito.when(connection.getResponseCode()).thenReturn(206);
+        SesStorage storage = new SesStorage(Map.of("ESCALATED_SES_S3_KEY", "testkey",
+                "ESCALATED_SES_S3_SECRET", "testsecret", "ESCALATED_SES_S3_SESSION_TOKEN", "temporary")) {
+            @Override
+            java.net.HttpURLConnection open(java.net.URI uri) {
+                assertThat(uri.toString()).isEqualTo("https://s3.us-east-1.amazonaws.com/mail.example.org/mail/a%20%2Bb");
+                return connection;
+            }
+        };
+        assertThat(storage.sign("s3.us-east-1.amazonaws.com", "/mail.example.org/mail/a%20%2Bb",
+                "us-east-1", java.time.Instant.parse("2026-12-18T00:00:00Z")).get("Authorization"))
+                .endsWith("0b9bbbbc16892bd6d367398b2c4feb3cbe2fc5d78a95f9c491e944beaa8143d5");
+        assertThatThrownBy(() -> storage.read("mail.example.org", "mail/a +b"))
+                .isInstanceOf(IllegalStateException.class);
+        org.mockito.Mockito.verify(connection).setInstanceFollowRedirects(false);
+        org.mockito.Mockito.verify(connection).disconnect();
+    }
+
+    @Test
     void nameIsSes() {
         assertThat(parser.name()).isEqualTo("ses");
     }
