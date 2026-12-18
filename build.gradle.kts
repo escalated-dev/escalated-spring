@@ -4,7 +4,7 @@ buildscript {
     }
     dependencies {
         // The Boot Gradle plugin resolves its own graph, outside the app BOM.
-        classpath(platform("tools.jackson:jackson-bom:3.1.9"))
+        classpath(platform("tools.jackson:jackson-bom:3.1.10"))
         classpath("org.apache.commons:commons-lang3:3.22.0")
     }
 }
@@ -25,8 +25,8 @@ version = "0.2.16"
 // 3.1.8, Tomcat 11.0.27). Keep each Jackson family aligned rather than
 // overriding only core or databind, and drop a pin once Boot catches up.
 extra["jackson-2-bom.version"] = "2.23.0"
-extra["jackson-bom.version"] = "3.1.9"
-extra["tomcat.version"] = "11.0.29"
+extra["jackson-bom.version"] = "3.1.10"
+extra["tomcat.version"] = "11.0.30"
 
 java {
     sourceCompatibility = JavaVersion.VERSION_17
@@ -52,7 +52,7 @@ repositories {
 dependencies {
     // Export patched families to Gradle consumers as well as the generated POM.
     api(platform("com.fasterxml.jackson:jackson-bom:2.23.0"))
-    api(platform("tools.jackson:jackson-bom:3.1.9"))
+    api(platform("tools.jackson:jackson-bom:3.1.10"))
     // These types occur in public controllers, repository interfaces,
     // constructors and annotations, so hosts need them on the compile classpath.
     api("org.springframework.boot:spring-boot-starter-web")
@@ -89,7 +89,7 @@ dependencies {
     // Single sign-on: XML signatures for SAML (Apache Santuario), JWT (Nimbus JOSE), and the
     // OAuth 2 / OIDC authorization-code exchange with PKCE (Nimbus OAuth 2.0 SDK).
     implementation("org.apache.santuario:xmlsec:4.0.4")
-    implementation("com.nimbusds:nimbus-jose-jwt:10.11")
+    implementation("com.nimbusds:nimbus-jose-jwt:10.11.1")
     implementation("com.nimbusds:oauth2-oidc-sdk:11.39.1")
 
     implementation("org.flywaydb:flyway-core")
@@ -120,13 +120,13 @@ dependencies {
 
     constraints {
         // Align compile-time API constraints with the published runtime versions.
-        add("api", "org.apache.tomcat.embed:tomcat-embed-core:11.0.29")
-        add("api", "org.apache.tomcat.embed:tomcat-embed-el:11.0.29")
-        add("api", "org.apache.tomcat.embed:tomcat-embed-websocket:11.0.29")
+        add("api", "org.apache.tomcat.embed:tomcat-embed-core:11.0.30")
+        add("api", "org.apache.tomcat.embed:tomcat-embed-el:11.0.30")
+        add("api", "org.apache.tomcat.embed:tomcat-embed-websocket:11.0.30")
         add("checkstyle", "commons-beanutils:commons-beanutils:1.11.0") {
             because("GHSA-wxr5-93ph-8wr9")
         }
-        add("checkstyle", "org.codehaus.plexus:plexus-utils:4.2.0") {
+        add("checkstyle", "org.codehaus.plexus:plexus-utils:4.3.0") {
             because("GHSA-6fmv-xxpf-w3cw")
         }
         add("checkstyle", "com.google.guava:guava:33.8.0-jre") {
