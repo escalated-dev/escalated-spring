@@ -4,7 +4,7 @@ buildscript {
     }
     dependencies {
         // The Boot Gradle plugin resolves its own graph, outside the app BOM.
-        classpath(platform("tools.jackson:jackson-bom:3.1.9"))
+        classpath(platform("tools.jackson:jackson-bom:3.1.10"))
         classpath("org.apache.commons:commons-lang3:3.22.0")
     }
 }
@@ -52,7 +52,7 @@ repositories {
 dependencies {
     // Export patched families to Gradle consumers as well as the generated POM.
     api(platform("com.fasterxml.jackson:jackson-bom:2.23.0"))
-    api(platform("tools.jackson:jackson-bom:3.1.9"))
+    api(platform("tools.jackson:jackson-bom:3.1.10"))
     // These types occur in public controllers, repository interfaces,
     // constructors and annotations, so hosts need them on the compile classpath.
     api("org.springframework.boot:spring-boot-starter-web")
