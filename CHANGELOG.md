@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Keep live chat events off the ticket email queue so delayed workers cannot send them after a chat ends.
+
 ## [0.2.16] - 2026-12-14
 
 ### Added

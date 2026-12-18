@@ -11,6 +11,7 @@ import dev.escalated.events.TicketEvent;
 import dev.escalated.models.AgentProfile;
 import dev.escalated.models.Reply;
 import dev.escalated.models.Ticket;
+import dev.escalated.models.TicketStatus;
 import dev.escalated.services.ImportContext;
 import dev.escalated.services.email.TicketMail.Kind;
 import org.junit.jupiter.api.BeforeEach;
@@ -28,6 +29,23 @@ class TicketMailListenerTest {
         listener = new TicketMailListener(notifier);
         ticket = new Ticket();
         ticket.setId(42L);
+    }
+
+    @Test
+    void liveChatCannotBecomeQueuedMailWhenTheWorkerRunsAfterChatEnd() {
+        ticket.setChannel("chat");
+        ticket.setStatus(TicketStatus.LIVE);
+        listener.onTicket(new TicketEvent(this, ticket, TicketEvent.Type.CREATED, "visitor@example.com"));
+        Reply reply = new Reply();
+        reply.setId(9L);
+        reply.setTicket(ticket);
+        listener.onReply(new ReplyEvent(this, reply, ReplyEvent.Type.CREATED, "agent@example.com"));
+        verify(notifier, never()).dispatch(any());
+
+        ticket.setStatus(TicketStatus.RESOLVED);
+        reply.setId(10L);
+        listener.onReply(new ReplyEvent(this, reply, ReplyEvent.Type.CREATED, "agent@example.com"));
+        verify(notifier).dispatch(TicketMailNotifier.Job.reply(42L, 10L));
     }
 
     @Test
