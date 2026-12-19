@@ -167,11 +167,11 @@ repositories {
 }
 
 dependencies {
-    implementation("dev.escalated:escalated-spring:0.2.16")
+    implementation("dev.escalated:escalated-spring:0.2.17")
 }
 ```
 
-Depois adicione `implementation("dev.escalated:escalated-spring:0.2.16")` com `mavenLocal()` ao seu app e defina `escalated.enabled=true`. Requer Java 17+ e Spring Boot 4.2. O [guia de primeiros passos](../getting-started.md) explica a configuração, o banco de dados e o login, e [as páginas Inertia](../ui.md) ativam as telas compartilhadas com `escalated.ui.enabled=true`.
+Depois adicione `implementation("dev.escalated:escalated-spring:0.2.17")` com `mavenLocal()` ao seu app e defina `escalated.enabled=true`. Requer Java 17+ e Spring Boot 4.2. O [guia de primeiros passos](../getting-started.md) explica a configuração, o banco de dados e o login, e [as páginas Inertia](../ui.md) ativam as telas compartilhadas com `escalated.ui.enabled=true`.
 
 ## ags, anexos, linha do tempo de atividades
 
