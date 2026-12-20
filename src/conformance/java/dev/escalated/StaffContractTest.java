@@ -123,6 +123,7 @@ class StaffContractTest {
         var vars = Map.ofEntries(
                 Map.entry("URL", "http://127.0.0.1:" + port + "/escalated/api/v1"),
                 Map.entry("TOKEN", token(agent, null)),
+                Map.entry("MAIL_TOKEN", token(agent, null)),
                 Map.entry("ADMIN_TOKEN", token(admin, null)),
                 Map.entry("REVOCABLE_TOKEN", token(agent, null)),
                 Map.entry("MCP_TOKEN", token(agent, "mcp")),
@@ -145,6 +146,9 @@ class StaffContractTest {
                 builder.command().addAll(List.of("--config", "vitest." + suite + ".config.ts"));
             }
             vars.forEach((k, v) -> builder.environment().put("ESCALATED_CONFORMANCE_" + k, v));
+            if ("mail".equals(suite)) {
+                builder.environment().put("ESCALATED_CONFORMANCE_TOKEN", vars.get("MAIL_TOKEN"));
+            }
             var process = builder.start();
             String report = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
             for (var secret : vars.values()) {
