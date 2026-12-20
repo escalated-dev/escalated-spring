@@ -103,6 +103,17 @@ public class StaffController {
                 "errors", Map.of(key, List.of("Invalid " + key + "."))));
     }
 
+    /** A JSON integer, or a string of digits; null for anything else. */
+    private static Long integer(Object value) {
+        if (value instanceof Integer || value instanceof Long) {
+            return ((Number) value).longValue();
+        }
+        if (value instanceof String text && text.matches("\\d{1,18}")) {
+            return Long.valueOf(text);
+        }
+        return null;
+    }
+
     private static Long id(Object value) {
         try {
             return Long.valueOf(String.valueOf(value));
@@ -485,11 +496,15 @@ public class StaffController {
     @PostMapping("/tickets/{reference}/macro")
     public ResponseEntity<?> apply(@PathVariable String reference, @RequestBody Map<String, Object> input, Authentication auth) {
         var ticket = tickets.findByTicketNumber(reference);
-        var wanted = id(input.get("macro_id"));
+        Long wanted = integer(input.get("macro_id"));
+        if (wanted == null) {
+            return invalid("macro_id");
+        }
         var macro = macros.findAccessibleByAgent(owner(auth).getId()).stream().filter(Macro::isActive)
                 .filter(m -> wanted.equals(m.getId())).findFirst().orElse(null);
         if (macro == null) {
-            return invalid("macro_id");
+            // Unknown, or neither shared nor the caller's: the same 404 either way.
+            return ResponseEntity.status(404).body(Map.of("message", "Macro not found."));
         }
         var grants = access.staffPermissions(auth);
         var commands = steps(macro);
@@ -516,6 +531,6 @@ public class StaffController {
             }
         }
         actions.applyMacro(macro.getId(), ticket.getId(), auth.getName());
-        return ResponseEntity.ok(Map.of("message", "Applied " + macro.getName() + "."));
+        return ResponseEntity.ok(Map.of("message", "Macro \"" + macro.getName() + "\" applied."));
     }
 }
