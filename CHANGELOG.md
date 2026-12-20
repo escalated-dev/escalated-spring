@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Documentation
+
+- The quick start and getting started guide build the tagged release (`v0.2.17`) instead of the default branch, so the local build matches the dependency version. The library is not on Maven Central.
+
 ## [0.2.17] - 2026-12-19
 
 ### Added

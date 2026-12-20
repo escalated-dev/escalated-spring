@@ -155,7 +155,7 @@
 ## Возможности
 
 ```bash
-git clone https://github.com/escalated-dev/escalated-spring.git
+git clone --depth 1 --branch v0.2.17 https://github.com/escalated-dev/escalated-spring.git
 cd escalated-spring
 ./gradlew publishToMavenLocal
 ```
