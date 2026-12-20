@@ -9,10 +9,13 @@
 
 ## Installation
 
-Build the current source into your local Maven repository first:
+The library is not on Maven Central. Build the tagged GitHub release into
+your local Maven repository first. Every machine that builds your app,
+including CI, needs this step. For a later release, change the tag and the
+version below.
 
 ```bash
-git clone https://github.com/escalated-dev/escalated-spring.git
+git clone --depth 1 --branch v0.2.17 https://github.com/escalated-dev/escalated-spring.git
 cd escalated-spring
 ./gradlew publishToMavenLocal
 ```
@@ -41,6 +44,9 @@ Or `pom.xml`:
     <version>0.2.17</version>
 </dependency>
 ```
+
+Once the library is published to Maven Central, `mavenLocal()` and the build
+step are no longer needed.
 
 ## Configuration
 

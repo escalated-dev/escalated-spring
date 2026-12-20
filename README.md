@@ -157,8 +157,10 @@
 
 The shared agent and admin pages require `@escalated-dev/escalated` 0.12.14 or later.
 
+The library is not on Maven Central. Build the tagged GitHub release into your local Maven repository (`gradlew.bat` on Windows; every machine that builds the app, including CI, needs this step):
+
 ```bash
-git clone https://github.com/escalated-dev/escalated-spring.git
+git clone --depth 1 --branch v0.2.17 https://github.com/escalated-dev/escalated-spring.git
 cd escalated-spring
 ./gradlew publishToMavenLocal
 ```
@@ -174,7 +176,7 @@ dependencies {
 }
 ```
 
-Add that to your app's `build.gradle.kts` and set `escalated.enabled=true`. Needs Java 17+ and Spring Boot 4.2. The [getting started guide](docs/getting-started.md) covers configuration, the database and sign-in, and [the Inertia pages](docs/ui.md) turn on the shared screens with `escalated.ui.enabled=true`.
+Add that to your app's `build.gradle.kts` and set `escalated.enabled=true`. Once the library is published to Maven Central, `mavenLocal()` and the build step are no longer needed. Needs Java 17+ and Spring Boot 4.2. The [getting started guide](docs/getting-started.md) covers configuration, the database and sign-in, and [the Inertia pages](docs/ui.md) turn on the shared screens with `escalated.ui.enabled=true`.
 
 **Required: schedule the recurring jobs.** SLA checks, escalation rules, automations and snooze wake-ups run in-process on Spring's scheduler, which Escalated turns on itself; keep it running. Admins are warned when the SLA check has not run for 15 minutes. See [the job list](docs/getting-started.md#required-schedule-the-recurring-jobs).
 
