@@ -1,6 +1,7 @@
 package dev.escalated.controllers;
 
 import dev.escalated.config.EscalatedProperties;
+import dev.escalated.services.email.inbound.InboundAttachmentSaver;
 import dev.escalated.services.email.inbound.InboundEmailParser;
 import dev.escalated.services.email.inbound.InboundEmailService;
 import dev.escalated.services.email.inbound.InboundMessage;
@@ -11,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -45,12 +47,16 @@ public class InboundEmailController {
     private final InboundEmailService inboundService;
     private final Map<String, InboundEmailParser> parsersByName;
 
+    private final ObjectProvider<InboundAttachmentSaver> attachmentSaver;
+
     public InboundEmailController(
             EscalatedProperties properties,
             InboundEmailService inboundService,
-            List<InboundEmailParser> parsers) {
+            List<InboundEmailParser> parsers,
+            ObjectProvider<InboundAttachmentSaver> attachmentSaver) {
         this.properties = properties;
         this.inboundService = inboundService;
+        this.attachmentSaver = attachmentSaver;
         Map<String, InboundEmailParser> byName = new HashMap<>();
         for (InboundEmailParser p : parsers) {
             byName.put(p.name().toLowerCase(), p);
@@ -97,6 +103,12 @@ public class InboundEmailController {
         } catch (RuntimeException ex) {
             log.error("[InboundEmailController] process failed: {}", ex.getMessage());
             return ResponseEntity.status(500).body(Map.of("error", "processing failed"));
+        }
+
+        // SES mail carries its attachments in the MIME (inline, or the message stored in S3).
+        InboundAttachmentSaver saver = "ses".equalsIgnoreCase(adapter) ? attachmentSaver.getIfAvailable() : null;
+        if (saver != null) {
+            saver.save(message, result);
         }
 
         Map<String, Object> response = new HashMap<>();

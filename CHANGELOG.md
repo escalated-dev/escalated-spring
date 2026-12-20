@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Save the attachments of SES mail, including mail stored in S3, on the ticket or reply through the host's `AttachmentStorage` bean, under the upload rules imports use. See [SES attachments](docs/inbound-email.md#ses-attachments).
+- Read inline SES mail sent with UTF-8 encoding (`UTF8`), or with no encoding as in the SES sample notification, as raw MIME. Only base64 content is decoded, so these messages no longer arrive without a body.
+
 ### Documentation
 
 - The quick start and getting started guide build the tagged release (`v0.2.17`) instead of the default branch, so the local build matches the dependency version. The library is not on Maven Central.

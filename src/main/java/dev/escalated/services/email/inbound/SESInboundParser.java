@@ -3,10 +3,12 @@ package dev.escalated.services.email.inbound;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.mail.MessagingException;
+import jakarta.mail.Part;
 import jakarta.mail.Session;
 import jakarta.mail.internet.InternetAddress;
 import jakarta.mail.internet.MimeMessage;
 import jakarta.mail.internet.MimeMultipart;
+import jakarta.mail.internet.MimeUtility;
 import dev.escalated.services.email.SenderAuthentication;
 import java.io.ByteArrayInputStream;
 import java.util.ArrayList;
@@ -15,6 +17,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 /**
@@ -38,9 +42,10 @@ import org.springframework.stereotype.Component;
  *     surface a threading field.</li>
  * </ul>
  *
- * <p>Best-effort MIME body extraction from the base64-encoded
- * {@code content} field when SES is configured with
- * {@code action.type=SNS} / {@code encoding=BASE64}. Uses
+ * <p>Best-effort MIME body and attachment extraction from the
+ * {@code content} field of an {@code action.type=SNS} notification
+ * (raw MIME for {@code encoding=UTF8}, base64 for {@code BASE64}), or
+ * from the message an S3 action stored. Uses
  * {@code jakarta.mail} — already transitively available via
  * Spring Boot's mail starter. Handles single-part {@code text/plain} +
  * {@code text/html} and {@code multipart/alternative} bodies.
@@ -49,6 +54,7 @@ import org.springframework.stereotype.Component;
 public class SESInboundParser implements InboundEmailParser {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
+    private static final Logger log = LoggerFactory.getLogger(SESInboundParser.class);
 
     private final SnsSignatureVerifier signatures;
     private final SesStorage storage;
@@ -146,10 +152,8 @@ public class SESInboundParser implements InboundEmailParser {
                 throw new IllegalStateException("SES storage requires a verified notification from the configured topic");
             }
             body = parseMime(storage.read(bucket, text(action, "objectKey")));
-        } else if ("UTF-8".equalsIgnoreCase(text(action, "encoding"))) {
-            body = parseMime(content.getBytes(java.nio.charset.StandardCharsets.UTF_8));
         } else {
-            body = extractBody(content);
+            body = parseMime(inlineMime(content, text(action, "encoding")));
         }
 
         return new InboundMessage(
@@ -163,7 +167,7 @@ public class SESInboundParser implements InboundEmailParser {
                 inReplyTo.isEmpty() ? null : inReplyTo,
                 references.isEmpty() ? null : references,
                 headers,
-                null,
+                body.attachments(),
                 // Verdicts count only when Amazon signed the notification. An unsigned or altered one
                 // is still processed as mail, without sender authentication.
                 verified ? authentication(notification) : null
@@ -260,37 +264,51 @@ public class SESInboundParser implements InboundEmailParser {
         return out;
     }
 
-    private record BodyParts(String text, String html) {}
+    private record BodyParts(String text, String html, List<InboundAttachment> attachments) {
+        BodyParts(String text, String html) {
+            this(text, html, List.of());
+        }
+    }
 
     /**
-     * Decode the base64 {@code content} field and extract
-     * {@code text/plain} + {@code text/html} parts via jakarta.mail.
-     * Returns empty strings when content is absent, malformed, or
-     * the MIME parse fails — the router still resolves via
-     * threading metadata regardless.
+     * The raw MIME of an SNS action notification. The action's encoding is
+     * {@code BASE64} or {@code UTF8} (the default); the sample notification in
+     * the SES documentation has none and carries raw MIME. Base64 is decoded;
+     * anything else is raw MIME, except that content with no encoding which is
+     * entirely valid base64 is still decoded, as earlier releases did.
      */
-    private static BodyParts extractBody(String contentBase64) {
-        if (contentBase64.isEmpty()) {
-            return new BodyParts(null, null);
+    static byte[] inlineMime(String content, String encoding) {
+        if (content.isEmpty()) {
+            return null;
         }
-        byte[] raw;
-        try {
-            raw = Base64.getDecoder().decode(contentBase64);
-        } catch (IllegalArgumentException e) {
-            return new BodyParts(null, null);
+        if (encoding.isEmpty() || "BASE64".equalsIgnoreCase(encoding)) {
+            try {
+                return Base64.getDecoder().decode(content);
+            } catch (IllegalArgumentException e) {
+                // not base64: raw MIME
+            }
         }
-
-        return parseMime(raw);
+        return content.getBytes(java.nio.charset.StandardCharsets.UTF_8);
     }
 
     private static BodyParts parseMime(byte[] raw) {
+        if (raw == null) {
+            return new BodyParts(null, null);
+        }
         try {
             Session session = Session.getDefaultInstance(new Properties(), null);
             MimeMessage msg = new MimeMessage(session, new ByteArrayInputStream(raw));
             Object content = msg.getContent();
 
             if (content instanceof MimeMultipart multipart) {
-                return walkMultipart(multipart);
+                Walk walk = new Walk();
+                walk.multipart(multipart, 0);
+                if (walk.dropped > 0) {
+                    log.warn("[SESInboundParser] Dropped {} attachment(s) of an SES message: over the limit of {}"
+                            + " attachments or {} bytes, or unreadable", walk.dropped, MAX_ATTACHMENTS,
+                            MAX_ATTACHMENT_BYTES);
+                }
+                return new BodyParts(walk.text, walk.html, List.copyOf(walk.attachments));
             }
             if (content instanceof String body) {
                 String contentType = msg.getContentType();
@@ -305,29 +323,69 @@ public class SESInboundParser implements InboundEmailParser {
         }
     }
 
-    private static BodyParts walkMultipart(MimeMultipart multipart) throws MessagingException {
-        String text = null;
-        String html = null;
-        for (int i = 0; i < multipart.getCount(); i++) {
-            var part = multipart.getBodyPart(i);
-            try {
-                Object partContent = part.getContent();
-                String partType = part.getContentType() == null ? "" : part.getContentType().toLowerCase();
-                if (partContent instanceof String s) {
-                    if (partType.startsWith("text/plain") && text == null) {
-                        text = s;
-                    } else if (partType.startsWith("text/html") && html == null) {
-                        html = s;
+    private static final int MAX_ATTACHMENTS = 100;
+    private static final long MAX_ATTACHMENT_BYTES = 40L * 1024 * 1024;
+
+    /** First text and HTML parts, and the attachments (at most 100, 40 MiB in all). */
+    private static final class Walk {
+        String text;
+        String html;
+        final List<InboundAttachment> attachments = new ArrayList<>();
+        long remaining = MAX_ATTACHMENT_BYTES;
+        int dropped;
+
+        void multipart(MimeMultipart multipart, int depth) throws MessagingException {
+            for (int i = 0; i < multipart.getCount(); i++) {
+                var part = multipart.getBodyPart(i);
+                try {
+                    String partType = part.getContentType() == null ? "" : part.getContentType().toLowerCase();
+                    if (part.getFileName() != null || Part.ATTACHMENT.equalsIgnoreCase(part.getDisposition())) {
+                        attachment(part, partType);
+                        continue;
                     }
-                } else if (partContent instanceof MimeMultipart nested) {
-                    BodyParts nestedParts = walkMultipart(nested);
-                    if (text == null) text = nestedParts.text();
-                    if (html == null) html = nestedParts.html();
+                    Object partContent = part.getContent();
+                    if (partContent instanceof String s) {
+                        if (partType.startsWith("text/plain") && text == null) {
+                            text = s;
+                        } else if (partType.startsWith("text/html") && html == null) {
+                            html = s;
+                        }
+                    } else if (partContent instanceof MimeMultipart nested && depth < 10) {
+                        multipart(nested, depth + 1);
+                    }
+                } catch (Exception ignored) {
+                    // continue to next part
                 }
-            } catch (Exception ignored) {
-                // continue to next part
             }
         }
-        return new BodyParts(text, html);
+
+        private void attachment(Part part, String partType) {
+            if (attachments.size() >= MAX_ATTACHMENTS) {
+                dropped++;
+                return;
+            }
+            byte[] bytes;
+            try (var stream = part.getInputStream()) {
+                bytes = stream.readNBytes((int) Math.min(Integer.MAX_VALUE - 8, remaining + 1));
+            } catch (Exception e) {
+                dropped++;
+                return;
+            }
+            if (bytes.length > remaining) {
+                dropped++;
+                return;
+            }
+            remaining -= bytes.length;
+            String name;
+            try {
+                name = part.getFileName() == null ? null : MimeUtility.decodeText(part.getFileName());
+            } catch (Exception e) {
+                name = null;
+            }
+            int semicolon = partType.indexOf(';');
+            String baseType = (semicolon < 0 ? partType : partType.substring(0, semicolon)).trim();
+            attachments.add(new InboundAttachment(name == null ? "attachment" : name,
+                    baseType.isEmpty() ? "application/octet-stream" : baseType, (long) bytes.length, bytes, null));
+        }
     }
 }

@@ -58,6 +58,89 @@ class SESInboundParserTest {
     }
 
     @Test
+    void storedMessageKeepsItsAttachments() throws Exception {
+        String message = MAPPER.writeValueAsString(Map.of("mail", Map.of(),
+                "receipt", Map.of("action", Map.of("type", "S3",
+                        "bucketName", "mail.example.org", "objectKey", "inbound/2"))));
+        Map<String, Object> envelope = SnsTestSigning.notification(message);
+        SesStorage storage = org.mockito.Mockito.mock(SesStorage.class);
+        String mime = "Content-Type: multipart/mixed; boundary=\"b1\"\r\n\r\n"
+                + "--b1\r\nContent-Type: text/plain\r\n\r\nSee attached\r\n"
+                + "--b1\r\nContent-Type: application/pdf; name=\"report.pdf\"\r\n"
+                + "Content-Disposition: attachment; filename=\"report.pdf\"\r\n"
+                + "Content-Transfer-Encoding: base64\r\n\r\n"
+                + Base64.getEncoder().encodeToString("%PDF-1.4 data".getBytes()) + "\r\n"
+                + "--b1--\r\n";
+        org.mockito.Mockito.when(storage.read("mail.example.org", "inbound/2")).thenReturn(
+                mime.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        SESInboundParser reader = new SESInboundParser(SnsTestSigning.verifier(), storage,
+                "mail.example.org", envelope.get("TopicArn").toString());
+
+        InboundMessage parsed = reader.parse(SnsTestSigning.sign(envelope));
+
+        assertThat(parsed.bodyText()).isEqualTo("See attached");
+        assertThat(parsed.attachments()).hasSize(1);
+        InboundAttachment attachment = parsed.attachments().get(0);
+        assertThat(attachment.name()).isEqualTo("report.pdf");
+        assertThat(attachment.contentType()).isEqualTo("application/pdf");
+        assertThat(attachment.content()).isEqualTo("%PDF-1.4 data".getBytes());
+        assertThat(attachment.sizeBytes()).isEqualTo(13L);
+    }
+
+    @Test
+    void moreThanAHundredAttachmentsKeepsTheMessageAndTheFirstHundred() throws Exception {
+        StringBuilder mime = new StringBuilder("Content-Type: multipart/mixed; boundary=\"b1\"\r\n\r\n"
+                + "--b1\r\nContent-Type: text/plain\r\n\r\nMany files\r\n");
+        for (int i = 1; i <= 102; i++) {
+            mime.append("--b1\r\nContent-Type: text/plain\r\nContent-Disposition: attachment; filename=\"f")
+                    .append(i).append(".txt\"\r\n\r\nfile ").append(i).append("\r\n");
+        }
+        mime.append("--b1--\r\n");
+
+        InboundMessage parsed = parser.parse(sesInline(mime.toString(), "UTF8"));
+
+        assertThat(parsed.bodyText()).isEqualTo("Many files");
+        assertThat(parsed.attachments()).hasSize(100);
+        assertThat(parsed.attachments().get(99).name()).isEqualTo("f100.txt");
+    }
+
+    /**
+     * The SNS action's encoding is "UTF8" (the default) or "BASE64"; the sample notification in
+     * the SES documentation carries raw MIME and no encoding at all.
+     */
+    @Test
+    void inlineUtf8ContentIsReadAsRawMime() throws Exception {
+        String mime = "From: alice@example.com\r\nSubject: Hi\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n"
+                + "Café body";
+        for (String encoding : new String[] {"UTF8", "UTF-8", null}) {
+            assertThat(parser.parse(sesInline(mime, encoding)).bodyText())
+                    .as("encoding %s", encoding).isEqualTo("Café body");
+        }
+    }
+
+    @Test
+    void inlineBase64ContentIsDecoded() throws Exception {
+        String mime = "From: alice@example.com\r\nContent-Type: text/plain\r\n\r\nEncoded body";
+        String content = Base64.getEncoder().encodeToString(mime.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        for (String encoding : new String[] {"BASE64", "Base64"}) {
+            assertThat(parser.parse(sesInline(content, encoding)).bodyText()).isEqualTo("Encoded body");
+        }
+    }
+
+    private static Map<String, Object> sesInline(String content, String encoding) throws Exception {
+        Map<String, Object> action = new LinkedHashMap<>();
+        action.put("type", "SNS");
+        if (encoding != null) {
+            action.put("encoding", encoding);
+        }
+        Map<String, Object> envelope = new LinkedHashMap<>();
+        envelope.put("Type", "Notification");
+        envelope.put("Message", MAPPER.writeValueAsString(Map.of("mail", Map.of(),
+                "receipt", Map.of("action", action), "content", content)));
+        return envelope;
+    }
+
+    @Test
     void storageSignsTheExactKeyAndRejectsPartialContent() throws Exception {
         var connection = org.mockito.Mockito.mock(java.net.HttpURLConnection.class);
         org.mockito.Mockito.when(connection.getResponseCode()).thenReturn(206);
