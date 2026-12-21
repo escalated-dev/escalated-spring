@@ -44,3 +44,13 @@ Inline content takes precedence. With no bucket or a different bucket, the
 adapter makes no S3 request and retains its previous behavior. For the configured
 bucket, a failed, incomplete, empty or oversized read (over 40 MiB) returns HTTP
 500 so SNS can retry before a ticket is created.
+
+### SES attachments
+
+Attachments in SES mail (stored in S3, or inline in an SNS notification) are
+saved on the new ticket or reply through the host's `AttachmentStorage` bean,
+under the rules imports use: at most `escalated.imports.attachment-max-kb` each
+(default 10240 KB), an extension uploads accept (the stored type comes from the
+extension) and no HTML or SVG content. A message keeps at most 100 attachments,
+40 MiB in all. Skipped files are logged. Without an `AttachmentStorage` bean the
+attachments are dropped and a warning is logged; the message is still delivered.
