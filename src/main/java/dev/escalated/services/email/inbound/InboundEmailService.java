@@ -551,6 +551,8 @@ public class InboundEmailService {
      * @param reason for {@link Outcome#REJECTED}: the reason code ({@code REJECT_*}), else null
      * @param internalNote an agent's emailed reply that started with {@code #note} and was saved
      *     as an internal note
+     * @param replayed a redelivery of a message already handled: the earlier result, with nothing
+     *     done again
      */
     public record ProcessResult(
             Outcome outcome,
@@ -558,8 +560,15 @@ public class InboundEmailService {
             Long replyId,
             List<PendingAttachment> pendingAttachmentDownloads,
             String reason,
-            boolean internalNote
+            boolean internalNote,
+            boolean replayed
     ) {
+
+        public ProcessResult(Outcome outcome, Long ticketId, Long replyId,
+                             List<PendingAttachment> pendingAttachmentDownloads, String reason,
+                             boolean internalNote) {
+            this(outcome, ticketId, replyId, pendingAttachmentDownloads, reason, internalNote, false);
+        }
 
         public ProcessResult(Outcome outcome, Long ticketId, Long replyId,
                              List<PendingAttachment> pendingAttachmentDownloads) {

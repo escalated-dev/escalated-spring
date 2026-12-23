@@ -54,3 +54,16 @@ under the rules imports use: at most `escalated.imports.attachment-max-kb` each
 extension) and no HTML or SVG content. A message keeps at most 100 attachments,
 40 MiB in all. Skipped files are logged. Without an `AttachmentStorage` bean the
 attachments are dropped and a warning is logged; the message is still delivered.
+
+### Postmark attachments
+
+Postmark sends each file of a message, inline images (those with a `ContentID`)
+included, base64-encoded in the webhook's `Attachments`. They are saved on the new
+ticket or reply through the host's `AttachmentStorage` bean under the same
+per-file rules as SES attachments (size, extension, no markup). A file whose content is not valid base64 is skipped, not the
+message. A redelivery of a message already handled (same `Message-ID` and sender)
+saves nothing again. Without an `AttachmentStorage` bean the attachments are
+dropped and a warning is logged; the message is still delivered.
+
+Mailgun hosts its files behind URLs instead; those are returned as
+`pendingAttachmentDownloads` for `AttachmentDownloader`, as before.

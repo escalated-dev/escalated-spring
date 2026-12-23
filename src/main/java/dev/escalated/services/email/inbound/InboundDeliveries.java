@@ -56,7 +56,7 @@ public class InboundDeliveries {
 
     private ProcessResult replay(InboundReceipt receipt) {
         return new ProcessResult(Outcome.valueOf(receipt.getOutcome()), receipt.getTicketId(),
-                receipt.getReplyId(), List.of(), receipt.getReason(), receipt.isInternalNote());
+                receipt.getReplyId(), List.of(), receipt.getReason(), receipt.isInternalNote(), true);
     }
 
     private static String key(InboundMessage message) {
