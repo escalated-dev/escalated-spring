@@ -105,8 +105,10 @@ public class InboundEmailController {
             return ResponseEntity.status(500).body(Map.of("error", "processing failed"));
         }
 
-        // SES mail carries its attachments in the MIME (inline, or the message stored in S3).
-        InboundAttachmentSaver saver = "ses".equalsIgnoreCase(adapter) ? attachmentSaver.getIfAvailable() : null;
+        // Files the payload carries itself: Postmark's base64 Attachments (inline images included)
+        // and SES mail's MIME parts. A provider-hosted file (a download URL) is listed in
+        // pendingAttachmentDownloads instead. A redelivery saved its files the first time.
+        InboundAttachmentSaver saver = result.replayed() ? null : attachmentSaver.getIfAvailable();
         if (saver != null) {
             saver.save(message, result);
         }

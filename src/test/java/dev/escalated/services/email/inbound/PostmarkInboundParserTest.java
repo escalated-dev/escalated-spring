@@ -99,6 +99,29 @@ class PostmarkInboundParserTest {
     }
 
     @Test
+    void parse_keepsTheMessageWhenAnAttachmentIsNotValidBase64() throws Exception {
+        String json = """
+            {
+              "FromFull": {"Email": "a@b.com"},
+              "Subject": "broken file",
+              "TextBody": "Still here",
+              "Attachments": [
+                {"Name": "broken.pdf", "Content": "a", "ContentType": "application/pdf"},
+                {"Name": "inline.png", "Content": "aGVs\\r\\nbG8=", "ContentType": "image/png",
+                 "ContentID": "inline.png@01DA0000.00000000"}
+              ]
+            }
+            """;
+
+        InboundMessage m = new PostmarkInboundParser().parse(parsePayload(json));
+
+        assertThat(m.bodyText()).isEqualTo("Still here");
+        assertThat(m.attachments()).hasSize(2);
+        assertThat(m.attachments().get(0).content()).isNull();
+        assertThat(new String(m.attachments().get(1).content())).isEqualTo("hello");
+    }
+
+    @Test
     void name_isPostmark() {
         assertThat(new PostmarkInboundParser().name()).isEqualTo("postmark");
     }

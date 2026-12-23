@@ -125,11 +125,24 @@ public class PostmarkInboundParser implements InboundEmailParser {
             String name = entry.path("Name").asText("attachment");
             String contentType = entry.path("ContentType").asText("application/octet-stream");
             Long size = entry.has("ContentLength") ? entry.path("ContentLength").asLong() : null;
-            String contentBase64 = textOrNull(entry, "Content");
-            byte[] content = contentBase64 != null ? Base64.getDecoder().decode(contentBase64) : null;
-            list.add(new InboundAttachment(name, contentType, size, content, null));
+            list.add(new InboundAttachment(name, contentType, size, decode(textOrNull(entry, "Content")), null));
         }
         return list;
+    }
+
+    /**
+     * An attachment's base64 content, line breaks allowed. Content that is not valid base64 is
+     * left out (null), so one broken file does not refuse the whole message.
+     */
+    private static byte[] decode(String base64) {
+        if (base64 == null) {
+            return null;
+        }
+        try {
+            return Base64.getMimeDecoder().decode(base64);
+        } catch (IllegalArgumentException invalid) {
+            return null;
+        }
     }
 
     private static String textOrNull(JsonNode parent, String field) {
