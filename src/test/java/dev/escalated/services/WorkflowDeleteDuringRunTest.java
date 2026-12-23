@@ -23,6 +23,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -107,8 +108,7 @@ class WorkflowDeleteDuringRunTest {
         delete.get(20, TimeUnit.SECONDS);
 
         assertThat(workflows.existsById(workflow.getId())).isFalse();
-        List<WorkflowLog> left = logs.findRecentForWorkflow(workflow.getId(),
-                org.springframework.data.domain.PageRequest.of(0, 10));
+        List<WorkflowLog> left = logs.findRecentForWorkflow(workflow.getId(), PageRequest.of(0, 10));
         assertThat(left).isEmpty();
     }
 }

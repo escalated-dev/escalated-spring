@@ -25,9 +25,9 @@ import dev.escalated.repositories.AgentProfileRepository;
 import dev.escalated.repositories.DepartmentRepository;
 import dev.escalated.repositories.TagRepository;
 import dev.escalated.repositories.TicketRepository;
-import dev.escalated.repositories.WorkflowLogRepository;
 import dev.escalated.repositories.WorkflowRepository;
 import dev.escalated.services.TicketService;
+import dev.escalated.services.WorkflowAdminService;
 import dev.escalated.services.WorkflowRunnerService;
 import hostapp.HostApplication;
 import java.time.Duration;
@@ -64,13 +64,13 @@ class AdminWorkflowContractTest {
 
     @Autowired private MockMvc mockMvc;
     @Autowired private WorkflowRepository workflows;
-    @Autowired private WorkflowLogRepository workflowLogs;
     @Autowired private AgentProfileRepository agents;
     @Autowired private DepartmentRepository departments;
     @Autowired private TicketService ticketService;
     @Autowired private TicketRepository tickets;
     @Autowired private TagRepository tags;
     @Autowired private WorkflowRunnerService runner;
+    @Autowired private WorkflowAdminService workflowAdmin;
 
     @Autowired
     @Qualifier(EscalatedTransactionManagers.ESCALATED)
@@ -93,13 +93,8 @@ class AdminWorkflowContractTest {
     @AfterEach
     void removeWorkflows() {
         await().pollDelay(Duration.ofMillis(300)).atMost(Duration.ofSeconds(5)).until(() -> true);
-        inTransaction(() -> {
-            workflowLogs.findAll().stream()
-                    .filter(row -> row.getWorkflow() != null && created.contains(row.getWorkflow().getId()))
-                    .forEach(workflowLogs::delete);
-            created.stream().filter(workflows::existsById).forEach(workflows::deleteById);
-            return null;
-        });
+        // The admin delete, which waits for a run still writing a log for the workflow.
+        created.stream().filter(workflows::existsById).forEach(workflowAdmin::delete);
     }
 
     /** The example body from the contract, word for word apart from the ids. */
