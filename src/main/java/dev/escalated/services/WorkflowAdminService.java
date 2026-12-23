@@ -103,9 +103,14 @@ public class WorkflowAdminService {
 
     @Transactional(transactionManager = EscalatedTransactionManagers.ESCALATED)
     public void delete(Long id) {
+        // Workflows run on another thread after the change that fired them. Lock the row first so a
+        // run that has written a log for this workflow commits before the logs are removed, and a
+        // later one waits for this delete.
+        workflows.lockById(id).orElseThrow(() -> new EntityNotFoundException("Workflow not found: " + id));
         Workflow workflow = find(id);
-        // The table cascades, but a schema Hibernate built does not.
-        logs.deleteAll(logs.findByWorkflowIdWithRelations(id));
+        // The table cascades, but a schema Hibernate built does not. One statement, so it also
+        // removes logs committed while this waited for the lock.
+        logs.deleteByWorkflowId(id);
         workflows.delete(workflow);
     }
 
