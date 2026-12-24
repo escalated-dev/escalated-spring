@@ -19,12 +19,14 @@ import dev.escalated.repositories.WorkflowLogRepository;
 import dev.escalated.repositories.WorkflowRepository;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
  * Unit tests for {@link WorkflowRunnerService}.
@@ -109,6 +111,29 @@ class WorkflowRunnerServiceTest {
         assertThat(finalLog.getCompletedAt()).isNotNull();
         assertThat(finalLog.getErrorMessage()).isNull();
         assertThat(finalLog.getActionsExecutedJson()).contains("add_note");
+    }
+
+    @Test
+    void runForEvent_inATransaction_skipsAWorkflowDeletedSinceTheListWasRead() {
+        Workflow deleted = workflow(1L, "deleted", null, false);
+        Workflow kept = workflow(2L, "kept", null, false);
+        when(workflowRepository.findByTriggerEventAndIsActiveTrueOrderByPositionAsc(anyString()))
+                .thenReturn(List.of(deleted, kept));
+        when(workflowRepository.lockForRun(1L)).thenReturn(Optional.empty());
+        when(workflowRepository.lockForRun(2L)).thenReturn(Optional.of(kept));
+        when(executor.execute(any(Ticket.class), anyString())).thenReturn(List.of());
+
+        TransactionSynchronizationManager.setActualTransactionActive(true);
+        try {
+            runner.runForEvent("ticket.created", newTicket());
+        } finally {
+            TransactionSynchronizationManager.setActualTransactionActive(false);
+        }
+
+        verify(executor, times(1)).execute(any(Ticket.class), anyString());
+        ArgumentCaptor<WorkflowLog> captor = ArgumentCaptor.forClass(WorkflowLog.class);
+        verify(workflowLogRepository, times(2)).save(captor.capture());
+        assertThat(captor.getAllValues()).allSatisfy(l -> assertThat(l.getWorkflow()).isSameAs(kept));
     }
 
     @Test
