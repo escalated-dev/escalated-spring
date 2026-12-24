@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A redelivered Postmark or SES message (same `Message-ID` and sender) no longer saves its attachments a second time. `InboundEmailService.ProcessResult` has a new `replayed` component; its existing constructors are unchanged.
 - Read inline SES mail sent with UTF-8 encoding (`UTF8`), or with no encoding as in the SES sample notification, as raw MIME. Only base64 content is decoded, so these messages no longer arrive without a body.
 - Deleting a workflow while a run is writing its log no longer fails with a foreign key error on a schema Hibernate built (no `ON DELETE CASCADE`). The delete now waits for that run and removes its log too.
+- A workflow deleted after a run read the workflow list, but before the run reached it, no longer makes that run fail on the log's foreign key and roll back what the event's other workflows did. The run reads each workflow again under a share lock before acting on it and skips one that is gone.
 - Staff API `POST /tickets/{reference}/macro` now answers `Macro "<name>" applied.` as staff API contract v1 says. An unknown macro, or one that is neither shared nor yours, is 404 instead of 422. A missing or non-integer `macro_id` is still 422.
 
 ### Documentation

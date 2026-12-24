@@ -15,6 +15,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -101,6 +102,11 @@ public class WorkflowRunnerService {
         Map<String, String> conditionMap = ticketToConditionMap(ticket);
 
         for (Workflow wf : workflows) {
+            if (deletedSinceRead(wf)) {
+                log.info("[WorkflowRunner] workflow #{} ({}) skipped on ticket #{}: deleted during the run",
+                        wf.getId(), wf.getName(), ticket.getId());
+                continue;
+            }
             Instant startedAt = Instant.now();
             boolean matched = evaluate(wf, conditionMap);
 
@@ -133,6 +139,21 @@ public class WorkflowRunnerService {
                 break;
             }
         }
+    }
+
+    /**
+     * Whether an admin deleted this workflow after the run read the list. All of an event's
+     * workflows run in one transaction, so writing a log for a deleted workflow would fail on the
+     * log's foreign key and roll back what the other workflows did. The workflow is read again
+     * under a share lock held until the run commits: a delete in progress is waited for (it locks
+     * the row first, see {@link WorkflowAdminService#delete}), and a later one waits for the run.
+     * Outside a transaction there is nothing to roll back and no lock to hold, so nothing is read.
+     */
+    private boolean deletedSinceRead(Workflow wf) {
+        if (wf.getId() == null || !TransactionSynchronizationManager.isActualTransactionActive()) {
+            return false;
+        }
+        return workflowRepository.lockForRun(wf.getId()).isEmpty();
     }
 
     /**
