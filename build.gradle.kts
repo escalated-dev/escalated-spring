@@ -51,7 +51,7 @@ repositories {
 
 dependencies {
     // Export patched families to Gradle consumers as well as the generated POM.
-    api(platform("com.fasterxml.jackson:jackson-bom:2.23.0"))
+    api(platform("com.fasterxml.jackson:jackson-bom:2.23.1"))
     api(platform("tools.jackson:jackson-bom:3.1.10"))
     // These types occur in public controllers, repository interfaces,
     // constructors and annotations, so hosts need them on the compile classpath.
