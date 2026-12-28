@@ -15,7 +15,7 @@ public interface TwoFactorRepository extends JpaRepository<TwoFactor, Long> {
 
     Optional<TwoFactor> findByAgentId(Long agentId);
 
-    /** Row lock until the transaction ends. */
+    /** Row lock until the transaction ends. An instance the session already holds keeps its old values. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<TwoFactor> findForUpdateByAgentId(Long agentId);
 

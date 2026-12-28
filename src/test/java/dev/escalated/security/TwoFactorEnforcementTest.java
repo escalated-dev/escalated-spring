@@ -25,6 +25,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
@@ -342,6 +343,84 @@ class TwoFactorEnforcementTest {
             pool.shutdownNow();
         }
         assertThat(twoFactor.confirmedFor(agent.getId())).isPresent();
+    }
+
+    @Test
+    void aCodeForAReplacedSetupDoesNotConfirmTheNewOne() throws Exception {
+        AgentProfile agent = staff(agents, "agent", false, null);
+        Matcher secret = SECRET.matcher(twoFactor.setup(agent).qrUri());
+        assertThat(secret.find()).isTrue();
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try {
+            Future<Optional<List<String>>> confirmation = new TransactionTemplate(transactions).execute(replacing -> {
+                twoFactor.setup(agent);
+                enrolments.flush();
+                Future<Optional<List<String>>> started = pool.submit(() ->
+                        twoFactor.confirm(agent.getId(), twoFactor.codeAt(secret.group(1), Instant.now())));
+                assertThatThrownBy(() -> started.get(500, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
+                return started;
+            });
+            assertThat(confirmation.get(30, TimeUnit.SECONDS)).isEmpty();
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(twoFactor.confirmedFor(agent.getId())).isEmpty();
+    }
+
+    /** As with open-in-view: the request holds a copy read before another transaction changed the row. */
+    private void afterReadingACopy(AgentProfile agent, Runnable otherRequest, Runnable rest) {
+        TransactionTemplate other = new TransactionTemplate(transactions);
+        other.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        new TransactionTemplate(transactions).executeWithoutResult(request -> {
+            assertThat(enrolments.findByAgentId(agent.getId())).isPresent();
+            other.executeWithoutResult(status -> otherRequest.run());
+            rest.run();
+        });
+    }
+
+    @Test
+    void aCopyReadBeforeTheConfirmationDoesNotSkipTheCode() {
+        AgentProfile agent = staff(agents, "agent", false, null);
+        Matcher secret = SECRET.matcher(twoFactor.setup(agent).qrUri());
+        assertThat(secret.find()).isTrue();
+        assertThatThrownBy(() -> afterReadingACopy(agent,
+                () -> twoFactor.confirm(agent.getId(), twoFactor.codeAt(secret.group(1), Instant.now())),
+                () -> twoFactor.disableOwn(agent.getId(), enrolment -> {
+                    throw new IllegalStateException("needs a code");
+                }))).hasMessage("needs a code");
+        assertThat(twoFactor.confirmedFor(agent.getId())).isPresent();
+
+        AgentProfile second = staff(agents, "second", false, null);
+        Matcher other = SECRET.matcher(twoFactor.setup(second).qrUri());
+        assertThat(other.find()).isTrue();
+        assertThatThrownBy(() -> afterReadingACopy(second,
+                () -> twoFactor.confirm(second.getId(), twoFactor.codeAt(other.group(1), Instant.now())),
+                () -> twoFactor.setup(second))).isInstanceOf(TwoFactorService.AlreadyEnabledException.class);
+        assertThat(twoFactor.confirmedFor(second.getId())).isPresent();
+    }
+
+    @Test
+    void aCopyReadBeforeANewSetupDoesNotConfirmIt() {
+        AgentProfile agent = staff(agents, "agent", false, null);
+        Matcher secret = SECRET.matcher(twoFactor.setup(agent).qrUri());
+        assertThat(secret.find()).isTrue();
+        afterReadingACopy(agent, () -> twoFactor.setup(agent), () -> assertThat(
+                twoFactor.confirm(agent.getId(), twoFactor.codeAt(secret.group(1), Instant.now()))).isEmpty());
+        assertThat(twoFactor.confirmedFor(agent.getId())).isEmpty();
+    }
+
+    @Test
+    void anEnrolmentRemovedAfterItWasReadIsGone() {
+        AgentProfile agent = staff(agents, "agent", false, null);
+        enrol(agent);
+        afterReadingACopy(agent, () -> twoFactor.reset(agent.getEmail()), () -> {
+            twoFactor.disableOwn(agent.getId(), enrolment -> {
+                throw new IllegalStateException("needs a code");
+            });
+            assertThat(twoFactor.confirm(agent.getId(), "123456")).isEmpty();
+            twoFactor.setup(agent);
+        });
+        assertThat(enrolments.findByAgentId(agent.getId()).orElseThrow().isConfirmed()).isFalse();
     }
 
     @Test

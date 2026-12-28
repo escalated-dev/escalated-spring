@@ -10,6 +10,8 @@ import dev.escalated.models.TwoFactor;
 import dev.escalated.repositories.AgentProfileRepository;
 import dev.escalated.repositories.TwoFactorRepository;
 import dev.escalated.security.AccessFeatures;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.EntityManagerFactory;
 import jakarta.persistence.EntityNotFoundException;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
@@ -25,7 +27,9 @@ import java.util.Optional;
 import java.util.function.Consumer;
 import javax.crypto.spec.SecretKeySpec;
 import org.apache.commons.codec.binary.Base32;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.env.Environment;
+import org.springframework.orm.jpa.SharedEntityManagerCreator;
 import org.springframework.security.crypto.encrypt.Encryptors;
 import org.springframework.security.crypto.encrypt.TextEncryptor;
 import org.springframework.stereotype.Service;
@@ -57,17 +61,20 @@ public class TwoFactorService {
     private final EscalatedProperties properties;
     private final SettingsService settings;
     private final Environment environment;
+    private final EntityManager entityManager;
     private final SecureRandom random = new SecureRandom();
     private final TimeBasedOneTimePasswordGenerator totp = new TimeBasedOneTimePasswordGenerator(STEP, 6);
 
     public TwoFactorService(TwoFactorRepository enrolments, AgentProfileRepository agents, AccessFeatures features,
-                            EscalatedProperties properties, SettingsService settings, Environment environment) {
+                            EscalatedProperties properties, SettingsService settings, Environment environment,
+                            @Qualifier("escalatedEntityManagerFactory") EntityManagerFactory factory) {
         this.enrolments = enrolments;
         this.agents = agents;
         this.features = features;
         this.properties = properties;
         this.settings = settings;
         this.environment = environment;
+        this.entityManager = SharedEntityManagerCreator.createSharedEntityManager(factory);
     }
 
     public boolean enabled() {
@@ -105,6 +112,17 @@ public class TwoFactorService {
         return agentId == null ? Optional.empty() : enrolments.findByAgentId(agentId);
     }
 
+    /**
+     * The enrolment as stored now, locked until the transaction ends. When the request has read it
+     * before, the first query locks the row but answers with that copy and its old values, so the
+     * copy is dropped and the row read again. A refresh would not do: it reads without a lock, which
+     * on MySQL (REPEATABLE READ) still shows the old row.
+     */
+    private Optional<TwoFactor> locked(Long agentId) {
+        enrolments.findForUpdateByAgentId(agentId).ifPresent(entityManager::detach);
+        return enrolments.findForUpdateByAgentId(agentId);
+    }
+
     /** The confirmed enrolment of {@code agentId}, if any. */
     @Transactional(transactionManager = EscalatedTransactionManagers.ESCALATED, readOnly = true)
     public Optional<TwoFactor> confirmedFor(Long agentId) {
@@ -135,7 +153,7 @@ public class TwoFactorService {
     @Transactional(transactionManager = EscalatedTransactionManagers.ESCALATED)
     public Setup setup(AgentProfile agent) {
         // Locked: a pending enrolment may be confirmed at this moment.
-        TwoFactor enrolment = enrolments.findForUpdateByAgentId(agent.getId()).orElseGet(TwoFactor::new);
+        TwoFactor enrolment = locked(agent.getId()).orElseGet(TwoFactor::new);
         if (enrolment.isConfirmed()) {
             throw new AlreadyEnabledException();
         }
@@ -159,11 +177,12 @@ public class TwoFactorService {
      */
     @Transactional(transactionManager = EscalatedTransactionManagers.ESCALATED)
     public Optional<List<String>> confirm(Long agentId, String code) {
-        Optional<TwoFactor> pending = enrolment(agentId).filter(enrolment -> !enrolment.isConfirmed());
+        // Locked: another setup may replace the secret at this moment.
+        Optional<TwoFactor> pending = locked(agentId).filter(enrolment -> !enrolment.isConfirmed());
         if (pending.isEmpty() || !verifyAndConsume(pending.get(), code)) {
             return Optional.empty();
         }
-        TwoFactor enrolment = enrolments.findById(pending.get().getId()).orElseThrow();
+        TwoFactor enrolment = pending.get();
         enrolment.setConfirmedAt(Instant.now());
         enrolments.save(enrolment);
         return Optional.of(recoveryCodesOf(enrolment));
@@ -177,7 +196,7 @@ public class TwoFactorService {
     @Transactional(transactionManager = EscalatedTransactionManagers.ESCALATED)
     public void disableOwn(Long agentId, Consumer<TwoFactor> check) {
         // Locked: an unfinished setup may be confirmed at this moment.
-        enrolments.findForUpdateByAgentId(agentId).ifPresent(enrolment -> {
+        locked(agentId).ifPresent(enrolment -> {
             if (enrolment.isConfirmed()) {
                 check.accept(enrolment);
             }

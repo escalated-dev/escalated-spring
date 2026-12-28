@@ -21,7 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Turning two-factor off needs an authenticator or recovery code. It shares the challenge's limit of 5 attempts per user per minute. An unfinished setup is still removed without a code.
 - A recovery code can be used only once, also by two sign-ins at the same moment.
-- Starting a two-factor setup no longer replaces an enrolment confirmed at the same moment.
+- Starting a two-factor setup no longer replaces an enrolment confirmed at the same moment, and a code for a setup that was just replaced no longer confirms the new one.
 
 ### Upgrading
 
