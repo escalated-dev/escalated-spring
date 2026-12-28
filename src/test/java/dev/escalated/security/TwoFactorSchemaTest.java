@@ -17,8 +17,10 @@ import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
 
 /**
- * Two-factor with the tables in a schema that is not on the connection's search path. Started here,
- * not as a shared test context: the cache of those is full, and closing one drops its tables.
+ * Two-factor with the tables in a schema that is not on the connection's search path. On an H2
+ * database of its own whatever the suite runs on: MySQL ignores the schema, so there this application
+ * would drop the tables of the other tests when it closes. Started here for the same reason: another
+ * cached context could push out one whose tables are still in use.
  */
 class TwoFactorSchemaTest {
 
@@ -28,6 +30,11 @@ class TwoFactorSchemaTest {
                 .profiles("test").run(
                         "--server.port=0",
                         "--spring.mail.host=localhost",
+                        "--spring.datasource.url=jdbc:h2:mem:two_factor_schema;DB_CLOSE_DELAY=-1",
+                        "--spring.datasource.driver-class-name=org.h2.Driver",
+                        "--spring.datasource.username=sa",
+                        "--spring.datasource.password=",
+                        "--spring.jpa.database-platform=org.hibernate.dialect.H2Dialect",
                         "--spring.jpa.properties.hibernate.default_schema=support_desk",
                         "--spring.jpa.properties.hibernate.hbm2ddl.create_namespaces=true",
                         "--escalated.two-factor.encryption-key=test-two-factor-key")) {

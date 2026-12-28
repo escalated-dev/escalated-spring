@@ -491,15 +491,8 @@ class TwoFactorEnforcementTest {
                 .get("two_factor_setup").get("recovery_codes").size()).isEqualTo(8);
     }
 
-    @Test
-    void aRecoveryCodeIsRefusedWhenTheSameInstanceChangesMeanwhile() {
-        AgentProfile agent = staff(agents, "agent", false, null);
-        String recovery = enrolWithRecoveryCode(agent);
-        TwoFactor stored = enrolments.findByAgentId(agent.getId()).orElseThrow();
-        String before = stored.getRecoveryCodes();
-        assertThat(twoFactor.useRecoveryCode(stored, recovery)).isTrue();
-
-        // One instance for two requests: the other one stores its result while this one is checking.
+    /** One instance for two requests: the other one stores its result while this one is checking. */
+    private TwoFactor changingMeanwhile(String before, TwoFactor stored) {
         TwoFactor shared = new TwoFactor() {
             private int reads;
 
@@ -509,7 +502,25 @@ class TwoFactorEnforcementTest {
             }
         };
         shared.setId(stored.getId());
-        assertThat(twoFactor.useRecoveryCode(shared, recovery)).isFalse();
+        shared.setAgentId(stored.getAgentId());
+        return shared;
+    }
+
+    @Test
+    void aRecoveryCodeIsRefusedWhenTheSameInstanceChangesMeanwhile() {
+        AgentProfile agent = staff(agents, "agent", false, null);
+        TwoFactorService.Setup setup = twoFactor.setup(agent);
+        Matcher secret = SECRET.matcher(setup.qrUri());
+        assertThat(secret.find()).isTrue();
+        assertThat(twoFactor.confirm(agent.getId(), twoFactor.codeAt(secret.group(1), Instant.now()))).isPresent();
+        String recovery = setup.recoveryCodes().get(0);
+        TwoFactor stored = enrolments.findByAgentId(agent.getId()).orElseThrow();
+        String before = stored.getRecoveryCodes();
+        assertThat(twoFactor.useRecoveryCode(stored, recovery)).isTrue();
+
+        assertThat(twoFactor.useRecoveryCode(changingMeanwhile(before, stored), recovery)).isFalse();
+        // The same instance passes with a code that was not used.
+        assertThat(twoFactor.useRecoveryCode(changingMeanwhile(before, stored), setup.recoveryCodes().get(1))).isTrue();
     }
 
     @Test
