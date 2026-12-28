@@ -27,6 +27,8 @@ import dev.escalated.ui.UiRoutes;
 import dev.escalated.ui.controllers.TwoFactorUiController;
 import hostapp.HostApplication;
 import jakarta.servlet.ServletInputStream;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
@@ -37,12 +39,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Matcher;
@@ -342,6 +344,37 @@ class TwoFactorEnforcementTest {
         assertThat(kept.getSecret()).isEqualTo(stored);
     }
 
+    /** Starts {@code request} in the pool, and returns once {@code method} of the service has read the enrolment. */
+    private <T> Future<T> startedAndRead(ExecutorService pool, String method, Callable<T> request) {
+        CountDownLatch read = new CountDownLatch(1);
+        TwoFactorRepository signalling = (TwoFactorRepository) Proxy.newProxyInstance(
+                getClass().getClassLoader(), new Class<?>[] {TwoFactorRepository.class}, (proxy, called, args) -> {
+                    Object found;
+                    try {
+                        found = called.invoke(enrolments, args);
+                    } catch (InvocationTargetException failed) {
+                        throw failed.getCause();
+                    }
+                    String transaction = TransactionSynchronizationManager.getCurrentTransactionName();
+                    if (called.getName().equals("findByAgentId") && transaction != null
+                            && transaction.endsWith("TwoFactorService." + method)) {
+                        read.countDown();
+                    }
+                    return found;
+                });
+        Object target = AopTestUtils.getTargetObject(twoFactor);
+        ReflectionTestUtils.setField(target, "enrolments", signalling);
+        try {
+            Future<T> started = pool.submit(request);
+            assertThat(read.await(30, TimeUnit.SECONDS)).isTrue();
+            return started;
+        } catch (InterruptedException interrupted) {
+            throw new IllegalStateException(interrupted);
+        } finally {
+            ReflectionTestUtils.setField(target, "enrolments", enrolments);
+        }
+    }
+
     @Test
     void aSetupWaitsForAConfirmationInProgress() throws Exception {
         AgentProfile agent = staff(agents, "agent", false, null);
@@ -353,9 +386,7 @@ class TwoFactorEnforcementTest {
                 assertThat(twoFactor.confirm(agent.getId(), twoFactor.codeAt(secret.group(1), Instant.now())))
                         .isPresent();
                 enrolments.flush();
-                Future<?> started = pool.submit(() -> twoFactor.setup(agent));
-                assertThatThrownBy(() -> started.get(500, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
-                return started;
+                return startedAndRead(pool, "setup", () -> twoFactor.setup(agent));
             });
             assertThatThrownBy(() -> setup.get(30, TimeUnit.SECONDS))
                     .hasCauseInstanceOf(TwoFactorService.AlreadyEnabledException.class);
@@ -375,10 +406,8 @@ class TwoFactorEnforcementTest {
             Future<Optional<List<String>>> confirmation = new TransactionTemplate(transactions).execute(replacing -> {
                 twoFactor.setup(agent);
                 enrolments.flush();
-                Future<Optional<List<String>>> started = pool.submit(() ->
+                return startedAndRead(pool, "confirm", () ->
                         twoFactor.confirm(agent.getId(), twoFactor.codeAt(secret.group(1), Instant.now())));
-                assertThatThrownBy(() -> started.get(500, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
-                return started;
             });
             assertThat(confirmation.get(30, TimeUnit.SECONDS)).isEmpty();
         } finally {
@@ -488,9 +517,7 @@ class TwoFactorEnforcementTest {
             Future<Integer> second = new TransactionTemplate(transactions).execute(storing -> {
                 first.set(twoFactor.setup(agent));
                 enrolments.flush();
-                Future<Integer> started = pool.submit(request);
-                assertThatThrownBy(() -> started.get(500, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
-                return started;
+                return startedAndRead(pool, "setup", request);
             });
             assertThat(second.get(30, TimeUnit.SECONDS)).isEqualTo(303);
         } finally {
@@ -573,11 +600,9 @@ class TwoFactorEnforcementTest {
         try {
             List<Future<Boolean>> waiting = new TransactionTemplate(transactions).execute(signingIn -> {
                 assertThat(twoFactor.useRecoveryCode(shared, one)).isTrue();
-                Future<Boolean> different = pool.submit(() -> twoFactor.useRecoveryCode(shared, two));
-                Future<Boolean> same = pool.submit(() -> twoFactor.useRecoveryCode(shared, one));
-                assertThatThrownBy(() -> different.get(300, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
-                assertThatThrownBy(() -> same.get(100, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
-                return List.of(different, same);
+                return List.of(
+                        startedAndRead(pool, "useRecoveryCode", () -> twoFactor.useRecoveryCode(shared, two)),
+                        startedAndRead(pool, "useRecoveryCode", () -> twoFactor.useRecoveryCode(shared, one)));
             });
             assertThat(waiting.get(0).get(30, TimeUnit.SECONDS)).isTrue();
             assertThat(waiting.get(1).get(30, TimeUnit.SECONDS)).isFalse();
@@ -735,6 +760,31 @@ class TwoFactorEnforcementTest {
         assertThat(known.containsKey(staff.get(1).getId())).isTrue();
     }
 
+    /** Two requests at the same moment may record their attempts in the other order. */
+    @Test
+    void attemptsRecordedOutOfOrderCountUntilEachHasExpired() {
+        AgentProfile agent = staff(agents, "agent", false, null);
+        enrol(agent);
+        AgentProfile other = staff(agents, "other", false, null);
+        enrol(other);
+        Seconds clock = new Seconds();
+        TwoFactorUiController instance = instance((key, window) -> new GuestRateLimitStore.Hit(1, window), clock);
+        assertThat(attempt(instance, other)).isTrue();
+        for (long at : new long[] {12, 12, 12, 12, 10}) {
+            clock.at = at;
+            assertThat(attempt(instance, agent)).isTrue();
+        }
+        clock.at = 30;
+        ResponseEntity<Void> refused = disable(instance, agent, "{}");
+        assertThat(refused.getStatusCode().value()).isEqualTo(429);
+        assertThat(refused.getHeaders().getFirst("Retry-After")).isEqualTo("41");
+        // The sweep at 71 seconds: only the attempt at 10 has expired.
+        clock.at = 71;
+        assertThat(attempt(instance, other)).isTrue();
+        assertThat(attempt(instance, agent)).isTrue();
+        assertThat(attempt(instance, agent)).isFalse();
+    }
+
     @Test
     void anAttemptTheSharedStoreRefusesDoesNotCountHere() {
         AgentProfile agent = staff(agents, "agent", false, null);
@@ -821,7 +871,7 @@ class TwoFactorEnforcementTest {
         AgentProfile agent = staff(agents, "agent", false, null);
         enrol(agent);
         List<Boolean> writable = new ArrayList<>();
-        AgentProfileRepository recording = (AgentProfileRepository) java.lang.reflect.Proxy.newProxyInstance(
+        AgentProfileRepository recording = (AgentProfileRepository) Proxy.newProxyInstance(
                 getClass().getClassLoader(), new Class<?>[] {AgentProfileRepository.class}, (proxy, method, args) -> {
                     writable.add(TransactionSynchronizationManager.isActualTransactionActive()
                             && !TransactionSynchronizationManager.isCurrentTransactionReadOnly());

@@ -15,6 +15,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -270,6 +271,8 @@ public class TwoFactorUiController {
             recent.removeIf(at -> now - at > WINDOW.toMillis());
             if (recent.size() < ATTEMPTS_PER_MINUTE) {
                 recent.add(now);
+                // Requests at the same moment may arrive here out of order.
+                Collections.sort(recent);
             } else {
                 wait.set(WINDOW.toMillis() - (now - recent.get(0)) + 1);
             }
