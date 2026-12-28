@@ -14,13 +14,13 @@ import dev.escalated.ui.UiRoutes;
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.Clock;
 import java.time.Duration;
-import java.util.ArrayDeque;
-import java.util.Deque;
-import java.util.HashMap;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -69,7 +69,8 @@ public class TwoFactorUiController {
     private final EscalatedAuthorization authorization;
     private final UiRoutes routes;
     private final GuestRateLimitStore limits;
-    private final Map<Long, Deque<Long>> attempts = new HashMap<>();
+    private final Map<Long, List<Long>> attempts = new ConcurrentHashMap<>();
+    private volatile long nextSweep;
     private Clock clock = Clock.systemUTC();
 
     public TwoFactorUiController(EscalatedUiRenderer renderer, Inertia inertia, TwoFactorService twoFactor,
@@ -104,9 +105,16 @@ public class TwoFactorUiController {
         }
         TwoFactorService.Setup setup;
         try {
-            setup = startSetup(profile);
+            setup = twoFactor.setup(profile);
         } catch (TwoFactorService.AlreadyEnabledException enabled) {
             inertia.flash("error", enabled.getMessage());
+            return back();
+        } catch (DataIntegrityViolationException | ConcurrencyFailureException concurrent) {
+            if (twoFactor.enrolment(profile.getId()).isEmpty()) {
+                throw concurrent;
+            }
+            // The other one may already be shown: keep it.
+            inertia.flash("error", "Another two-factor setup was started at the same moment. Please try again.");
             return back();
         } catch (IllegalStateException unconfigured) {
             log.error("Escalated two-factor setup failed: {}", unconfigured.getMessage());
@@ -118,15 +126,6 @@ public class TwoFactorUiController {
         flash.put("recovery_codes", setup.recoveryCodes());
         inertia.flash("two_factor_setup", flash);
         return back();
-    }
-
-    private TwoFactorService.Setup startSetup(AgentProfile profile) {
-        try {
-            return twoFactor.setup(profile);
-        } catch (DataIntegrityViolationException | ConcurrencyFailureException concurrent) {
-            // Another first setup of this user was stored at the same moment: replace it.
-            return twoFactor.setup(profile);
-        }
     }
 
     @PostMapping("/admin/settings/two-factor/confirm")
@@ -264,27 +263,36 @@ public class TwoFactorUiController {
 
     /** Records an attempt: 0, or without recording it the milliseconds until the next one is allowed. */
     private long takeAttempt(Long agentId, long now) {
-        synchronized (attempts) {
-            attempts.values().removeIf(recent -> {
-                recent.removeIf(at -> now - at > WINDOW.toMillis());
-                return recent.isEmpty();
-            });
-            Deque<Long> recent = attempts.computeIfAbsent(agentId, key -> new ArrayDeque<>());
-            if (recent.size() >= ATTEMPTS_PER_MINUTE) {
-                return WINDOW.toMillis() - (now - recent.peekFirst()) + 1;
+        sweepAttempts(now);
+        AtomicLong wait = new AtomicLong();
+        attempts.compute(agentId, (id, known) -> {
+            List<Long> recent = new ArrayList<>(known == null ? List.of() : known);
+            recent.removeIf(at -> now - at > WINDOW.toMillis());
+            if (recent.size() < ATTEMPTS_PER_MINUTE) {
+                recent.add(now);
+            } else {
+                wait.set(WINDOW.toMillis() - (now - recent.get(0)) + 1);
             }
-            recent.addLast(now);
-            return 0;
-        }
+            return List.copyOf(recent);
+        });
+        return wait.get();
     }
 
     private void giveBackAttempt(Long agentId, long at) {
-        synchronized (attempts) {
-            Deque<Long> recent = attempts.get(agentId);
-            if (recent != null) {
-                recent.removeLastOccurrence(at);
-            }
+        attempts.computeIfPresent(agentId, (id, known) -> {
+            List<Long> recent = new ArrayList<>(known);
+            recent.remove(at);
+            return recent.isEmpty() ? null : List.copyOf(recent);
+        });
+    }
+
+    /** Drops idle agents, at most once a minute, as {@link InMemoryGuestRateLimitStore} does. */
+    private void sweepAttempts(long now) {
+        if (now < nextSweep) {
+            return;
         }
+        nextSweep = now + WINDOW.toMillis();
+        attempts.values().removeIf(recent -> now - recent.get(recent.size() - 1) > WINDOW.toMillis());
     }
 
     private static ResponseEntity<Void> tooManyAttempts(long waitMillis) {

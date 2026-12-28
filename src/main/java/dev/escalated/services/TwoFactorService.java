@@ -30,6 +30,7 @@ import javax.crypto.spec.SecretKeySpec;
 import org.apache.commons.codec.binary.Base32;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.env.Environment;
+import org.springframework.dao.ConcurrencyFailureException;
 import org.springframework.orm.jpa.SharedEntityManagerCreator;
 import org.springframework.security.crypto.encrypt.Encryptors;
 import org.springframework.security.crypto.encrypt.TextEncryptor;
@@ -155,13 +156,19 @@ public class TwoFactorService {
      * Replaces any pending enrolment of {@code agent} with a new one.
      *
      * @throws AlreadyEnabledException while a confirmed one exists
+     * @throws ConcurrencyFailureException when another setup was started at the same moment: the user
+     *     may already see that one, so it is kept
      */
     @Transactional(transactionManager = EscalatedTransactionManagers.ESCALATED)
     public Setup setup(AgentProfile agent) {
+        String before = enrolments.findByAgentId(agent.getId()).map(TwoFactor::getSecret).orElse(null);
         // Locked: a pending enrolment may be confirmed at this moment.
         TwoFactor enrolment = locked(agent.getId()).orElseGet(TwoFactor::new);
         if (enrolment.isConfirmed()) {
             throw new AlreadyEnabledException();
+        }
+        if (enrolment.getId() != null && !enrolment.getSecret().equals(before)) {
+            throw new ConcurrencyFailureException("Another two-factor setup was started at the same moment.");
         }
         TextEncryptor box = encryptor();
         byte[] key = new byte[20];

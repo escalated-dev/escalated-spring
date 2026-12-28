@@ -470,19 +470,25 @@ class TwoFactorEnforcementTest {
         }
     }
 
-    @Test
-    void aSecondFirstSetupOfTheSameAgentReplacesTheOneStoredMeanwhile() throws Exception {
+    /** The first one may already be shown, so it is kept; with or without an older pending one. */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void aSetupStoredMeanwhileIsKept(boolean older) throws Exception {
         AgentProfile agent = staff(agents, "agent", false, null);
+        if (older) {
+            twoFactor.setup(agent);
+        }
         MockHttpSession session = new MockHttpSession();
-        AtomicReference<String> first = new AtomicReference<>();
+        AtomicReference<TwoFactorService.Setup> first = new AtomicReference<>();
         ExecutorService pool = Executors.newSingleThreadExecutor();
+        Callable<Integer> request = () -> mvc.perform(post("/escalated/admin/settings/two-factor/setup")
+                .session(session).with(user(agent.getEmail())).with(xsrf()).header("X-Inertia", "true"))
+                .andReturn().getResponse().getStatus();
         try {
             Future<Integer> second = new TransactionTemplate(transactions).execute(storing -> {
-                twoFactor.setup(agent);
-                first.set(enrolments.findByAgentId(agent.getId()).orElseThrow().getSecret());
-                Future<Integer> started = pool.submit(() -> mvc.perform(post("/escalated/admin/settings/two-factor/setup")
-                        .session(session).with(user(agent.getEmail())).with(xsrf()).header("X-Inertia", "true"))
-                        .andReturn().getResponse().getStatus());
+                first.set(twoFactor.setup(agent));
+                enrolments.flush();
+                Future<Integer> started = pool.submit(request);
                 assertThatThrownBy(() -> started.get(500, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
                 return started;
             });
@@ -490,9 +496,18 @@ class TwoFactorEnforcementTest {
         } finally {
             pool.shutdownNow();
         }
-        assertThat(enrolments.findByAgentId(agent.getId()).orElseThrow().getSecret()).isNotEqualTo(first.get());
+        JsonNode flash = page(session, agent, "/escalated/admin/settings/two-factor").get("props").get("flash");
+        assertThat(flash.get("error").asText())
+                .isEqualTo("Another two-factor setup was started at the same moment. Please try again.");
+        assertThat(flash.hasNonNull("two_factor_setup")).isFalse();
+        String kept = twoFactor.secretOf(enrolments.findByAgentId(agent.getId()).orElseThrow());
+        assertThat(first.get().qrUri()).contains("secret=" + kept + "&");
+
+        // One after the other, the newer one replaces it.
+        assertThat(request.call()).isEqualTo(303);
         assertThat(page(session, agent, "/escalated/admin/settings/two-factor").get("props").get("flash")
                 .get("two_factor_setup").get("recovery_codes").size()).isEqualTo(8);
+        assertThat(twoFactor.secretOf(enrolments.findByAgentId(agent.getId()).orElseThrow())).isNotEqualTo(kept);
     }
 
     /** One instance for two requests: the other one stores its result while this one is checking. */
@@ -696,6 +711,28 @@ class TwoFactorEnforcementTest {
             assertThat(attempt(instance, agent)).isTrue();
         }
         assertThat(attempt(instance, agent)).isFalse();
+    }
+
+    @Test
+    void anAttemptLeavesOtherAgentsAloneAndIdleOnesAreSweptOnceAMinute() {
+        List<AgentProfile> staff = Stream.of("one", "two", "three")
+                .map(name -> staff(agents, name, false, null)).toList();
+        staff.forEach(this::enrol);
+        Seconds clock = new Seconds();
+        TwoFactorUiController instance = instance(new InMemoryGuestRateLimitStore(clock), clock);
+        Map<?, ?> known = (Map<?, ?>) ReflectionTestUtils.getField(instance, "attempts");
+        attempt(instance, staff.get(1));
+        clock.at = 10;
+        attempt(instance, staff.get(0));
+        clock.at = 61;
+        attempt(instance, staff.get(1));
+        clock.at = 75;
+        attempt(instance, staff.get(1));
+        assertThat(known.containsKey(staff.get(0).getId())).isTrue();
+        clock.at = 125;
+        attempt(instance, staff.get(2));
+        assertThat(known.containsKey(staff.get(0).getId())).isFalse();
+        assertThat(known.containsKey(staff.get(1).getId())).isTrue();
     }
 
     @Test
