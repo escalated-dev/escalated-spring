@@ -27,4 +27,12 @@ public interface TwoFactorRepository extends JpaRepository<TwoFactor, Long> {
     @Query("UPDATE TwoFactor t SET t.lastUsedStep = :step WHERE t.id = :id"
             + " AND (t.lastUsedStep IS NULL OR t.lastUsedStep < :step)")
     int consumeStep(@Param("id") Long id, @Param("step") Long step);
+
+    /**
+     * Replaces the recovery codes, only while they are still the ones {@code read}: 1 when they
+     * were, 0 when another request changed them or removed the enrolment.
+     */
+    @Modifying
+    @Query("UPDATE TwoFactor t SET t.recoveryCodes = :next WHERE t.id = :id AND t.recoveryCodes = :read")
+    int replaceRecoveryCodes(@Param("id") Long id, @Param("read") String read, @Param("next") String next);
 }

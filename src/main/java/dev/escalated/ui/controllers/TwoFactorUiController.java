@@ -89,13 +89,12 @@ public class TwoFactorUiController {
         if (profile == null) {
             return ResponseEntity.status(403).build();
         }
-        if (twoFactor.confirmedFor(profile.getId()).isPresent()) {
-            inertia.flash("error", "Two-factor authentication is already enabled. Disable it first to set it up again.");
-            return back();
-        }
         TwoFactorService.Setup setup;
         try {
             setup = twoFactor.setup(profile);
+        } catch (TwoFactorService.AlreadyEnabledException enabled) {
+            inertia.flash("error", enabled.getMessage());
+            return back();
         } catch (IllegalStateException unconfigured) {
             log.error("Escalated two-factor setup failed: {}", unconfigured.getMessage());
             inertia.flash("error", "Two-factor authentication is not configured on this server.");
@@ -142,7 +141,9 @@ public class TwoFactorUiController {
             if (!allowAttempt(user.getName())) {
                 return tooManyAttempts();
             }
-            twoFactor.disableOwn(profile.getId(), enrolment -> requireCode(request, user, enrolment));
+            // Read before the enrolment is locked, so a slow request does not hold the lock.
+            UiInput input = inputOrEmpty(request);
+            twoFactor.disableOwn(profile.getId(), enrolment -> requireCode(input, request, user, enrolment));
         }
         inertia.flash("success", "Two-factor authentication disabled.");
         return back();
@@ -172,14 +173,22 @@ public class TwoFactorUiController {
         if (enrolment.isEmpty()) {
             return inertia.redirect(intended(request, user));
         }
-        requireCode(request, user, enrolment.get());
+        requireCode(UiInput.of(request), request, user, enrolment.get());
         TwoFactorSession.markPassed(request, user.getName());
         return inertia.redirect(intended(request, user));
     }
 
+    /** What was sent, or nothing when it cannot be read: an unfinished setup is removed all the same. */
+    private static UiInput inputOrEmpty(HttpServletRequest request) {
+        try {
+            return UiInput.of(request);
+        } catch (RuntimeException unreadable) {
+            return UiInput.of(Map.of());
+        }
+    }
+
     /** Uses up the {@code code} or {@code recovery_code} sent, or refuses it with a field error. */
-    private void requireCode(HttpServletRequest request, Authentication user, TwoFactor enrolment) {
-        UiInput input = UiInput.of(request);
+    private void requireCode(UiInput input, HttpServletRequest request, Authentication user, TwoFactor enrolment) {
         String code = input.string("code");
         String recovery = input.string("recovery_code");
         for (String field : List.of("code", "recovery_code")) {

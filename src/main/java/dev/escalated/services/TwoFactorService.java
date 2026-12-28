@@ -120,15 +120,30 @@ public class TwoFactorService {
     public record Setup(String qrUri, List<String> recoveryCodes) {
     }
 
-    /** Replaces any pending enrolment of {@code agent} with a new one. */
+    /** A setup was started while the user has a confirmed enrolment. */
+    public static class AlreadyEnabledException extends IllegalStateException {
+        AlreadyEnabledException() {
+            super("Two-factor authentication is already enabled. Disable it first to set it up again.");
+        }
+    }
+
+    /**
+     * Replaces any pending enrolment of {@code agent} with a new one.
+     *
+     * @throws AlreadyEnabledException while a confirmed one exists
+     */
     @Transactional(transactionManager = EscalatedTransactionManagers.ESCALATED)
     public Setup setup(AgentProfile agent) {
+        // Locked: a pending enrolment may be confirmed at this moment.
+        TwoFactor enrolment = enrolments.findForUpdateByAgentId(agent.getId()).orElseGet(TwoFactor::new);
+        if (enrolment.isConfirmed()) {
+            throw new AlreadyEnabledException();
+        }
         TextEncryptor box = encryptor();
         byte[] key = new byte[20];
         random.nextBytes(key);
         String secret = new Base32().encodeToString(key).replace("=", "");
         List<String> codes = recoveryCodes();
-        TwoFactor enrolment = enrolments.findByAgentId(agent.getId()).orElseGet(TwoFactor::new);
         enrolment.setAgentId(agent.getId());
         enrolment.setSecret(box.encrypt(secret));
         enrolment.setRecoveryCodes(box.encrypt(json(codes)));
@@ -230,13 +245,9 @@ public class TwoFactorService {
 
     /** Uses a recovery code of the confirmed enrolment: true, and the code is gone, when it matches. */
     @Transactional(transactionManager = EscalatedTransactionManagers.ESCALATED)
-    public boolean useRecoveryCode(TwoFactor given, String code) {
+    public boolean useRecoveryCode(TwoFactor enrolment, String code) {
         String wanted = code == null ? "" : code.trim().toUpperCase(Locale.ROOT);
         if (wanted.isEmpty()) {
-            return false;
-        }
-        TwoFactor enrolment = enrolments.findById(given.getId()).orElse(null);
-        if (enrolment == null) {
             return false;
         }
         List<String> codes;
@@ -249,8 +260,11 @@ public class TwoFactorService {
             if (java.security.MessageDigest.isEqual(candidate.toUpperCase(Locale.ROOT).getBytes(StandardCharsets.UTF_8),
                     wanted.getBytes(StandardCharsets.UTF_8))) {
                 codes.remove(candidate);
-                enrolment.setRecoveryCodes(encryptor().encrypt(json(codes)));
-                enrolments.save(enrolment);
+                String next = encryptor().encrypt(json(codes));
+                if (enrolments.replaceRecoveryCodes(enrolment.getId(), enrolment.getRecoveryCodes(), next) != 1) {
+                    return false;
+                }
+                enrolment.setRecoveryCodes(next);
                 return true;
             }
         }

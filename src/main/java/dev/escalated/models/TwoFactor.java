@@ -11,6 +11,8 @@ import java.time.Instant;
  * confirms it. The secret and the recovery codes are stored encrypted and never serialised.
  */
 @Entity
+// Writes only what changed, so a copy read earlier cannot put used codes back.
+@org.hibernate.annotations.DynamicUpdate
 @Table(name = "escalated_two_factors")
 public class TwoFactor extends BaseEntity {
 

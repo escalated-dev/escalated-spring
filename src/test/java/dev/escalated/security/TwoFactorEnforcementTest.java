@@ -18,15 +18,29 @@ import dev.escalated.repositories.TwoFactorRepository;
 import dev.escalated.services.ApiTokenService;
 import dev.escalated.services.SettingsService;
 import dev.escalated.services.TwoFactorService;
+import dev.escalated.ui.controllers.TwoFactorUiController;
 import hostapp.HostApplication;
+import jakarta.servlet.ServletInputStream;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -40,6 +54,10 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
@@ -68,6 +86,8 @@ class TwoFactorEnforcementTest {
     @Autowired private SettingsService settings;
     @Autowired private ApiTokenService apiTokens;
     @Autowired private ApplicationEventPublisher events;
+    @Autowired private PlatformTransactionManager transactions;
+    @Autowired private TwoFactorUiController controller;
 
     @Autowired private dev.escalated.config.EscalatedProperties properties;
 
@@ -97,6 +117,14 @@ class TwoFactorEnforcementTest {
     /** A code for the next time step: still inside the window, and never used yet. */
     private String nextCode(String secret) {
         return twoFactor.codeAt(secret, Instant.now().plusSeconds(30));
+    }
+
+    /** Six digits that are no code of {@code secret} around now. */
+    private String wrongCode(String secret) {
+        List<String> valid = IntStream.rangeClosed(-2, 2)
+                .mapToObj(step -> twoFactor.codeAt(secret, Instant.now().plusSeconds(30L * step))).toList();
+        return Stream.of("111111", "222222", "333333", "444444", "555555", "666666")
+                .filter(candidate -> !valid.contains(candidate)).findFirst().orElseThrow();
     }
 
     private ResultActions verify(MockHttpSession session, AgentProfile who, String json) throws Exception {
@@ -172,7 +200,7 @@ class TwoFactorEnforcementTest {
                 .andExpect(status().isFound());
 
         // A wrong code is an error on `code`.
-        verify(session, agent, "{\"code\":\"000000\"}").andExpect(status().isSeeOther());
+        verify(session, agent, "{\"code\":\"" + wrongCode(secret) + "\"}").andExpect(status().isSeeOther());
         assertThat(page(session, agent, "/escalated/two-factor/challenge").get("props").get("errors").get("code")
                 .asText()).isEqualTo("That code is not valid.");
 
@@ -211,14 +239,120 @@ class TwoFactorEnforcementTest {
     }
 
     @Test
+    void aRecoveryCodeIsRefusedWhenTheEnrolmentReadHasChangedOrGone() {
+        AgentProfile agent = staff(agents, "agent", false, null);
+        String recovery = enrolWithRecoveryCode(agent);
+        TwoFactor first = enrolments.findByAgentId(agent.getId()).orElseThrow();
+        TwoFactor second = enrolments.findByAgentId(agent.getId()).orElseThrow();
+        String before = second.getRecoveryCodes();
+
+        assertThat(twoFactor.useRecoveryCode(first, recovery)).isTrue();
+        assertThat(twoFactor.useRecoveryCode(second, recovery)).isFalse();
+        assertThat(second.getRecoveryCodes()).isEqualTo(before);
+        assertThat(enrolments.findByAgentId(agent.getId()).orElseThrow().getRecoveryCodes())
+                .isEqualTo(first.getRecoveryCodes()).isNotEqualTo(before);
+
+        AgentProfile other = staff(agents, "other", false, null);
+        String unused = enrolWithRecoveryCode(other);
+        TwoFactor read = enrolments.findByAgentId(other.getId()).orElseThrow();
+        twoFactor.reset(other.getEmail());
+        assertThat(twoFactor.useRecoveryCode(read, unused)).isFalse();
+    }
+
+    @Test
+    void oneOfTwoSignInsAtTheSameMomentPassesWithARecoveryCode() throws Exception {
+        AgentProfile agent = staff(agents, "agent", false, null);
+        String recovery = enrolWithRecoveryCode(agent);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            CyclicBarrier start = new CyclicBarrier(2);
+            Callable<Boolean> signIn = () -> {
+                TwoFactor read = enrolments.findByAgentId(agent.getId()).orElseThrow();
+                start.await(20, TimeUnit.SECONDS);
+                return twoFactor.useRecoveryCode(read, recovery);
+            };
+            Future<Boolean> one = pool.submit(signIn);
+            Future<Boolean> two = pool.submit(signIn);
+            assertThat(List.of(one.get(30, TimeUnit.SECONDS), two.get(30, TimeUnit.SECONDS)))
+                    .containsExactlyInAnyOrder(true, false);
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    /** With one session per request, as Spring Boot's open-in-view keeps, an earlier copy is saved again. */
+    @Test
+    void aCodeAcceptedOnAnEarlierCopyDoesNotPutUsedRecoveryCodesBack() {
+        AgentProfile agent = staff(agents, "agent", false, null);
+        TwoFactorService.Setup setup = twoFactor.setup(agent);
+        Matcher secret = SECRET.matcher(setup.qrUri());
+        assertThat(secret.find()).isTrue();
+        assertThat(twoFactor.confirm(agent.getId(), twoFactor.codeAt(secret.group(1), Instant.now()))).isPresent();
+        String recovery = setup.recoveryCodes().get(0);
+
+        TransactionTemplate requests = new TransactionTemplate(transactions);
+        TransactionTemplate other = new TransactionTemplate(transactions);
+        other.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        requests.executeWithoutResult(request -> {
+            TwoFactor read = enrolments.findByAgentId(agent.getId()).orElseThrow();
+            other.executeWithoutResult(signIn -> assertThat(twoFactor.useRecoveryCode(
+                    enrolments.findByAgentId(agent.getId()).orElseThrow(), recovery)).isTrue());
+            assertThat(twoFactor.verifyAndConsume(read, nextCode(secret.group(1)))).isTrue();
+        });
+
+        assertThat(twoFactor.useRecoveryCode(enrolments.findByAgentId(agent.getId()).orElseThrow(), recovery))
+                .isFalse();
+    }
+
+    @Test
+    void aSetupDoesNotReplaceAConfirmedEnrolment() throws Exception {
+        AgentProfile agent = staff(agents, "agent", false, null);
+        enrol(agent);
+        String stored = enrolments.findByAgentId(agent.getId()).orElseThrow().getSecret();
+        assertThatThrownBy(() -> twoFactor.setup(agent)).isInstanceOf(TwoFactorService.AlreadyEnabledException.class);
+
+        MockHttpSession session = passed(agent);
+        mvc.perform(post("/escalated/admin/settings/two-factor/setup").session(session).with(user(agent.getEmail()))
+                .with(xsrf()).header("X-Inertia", "true")).andExpect(status().isSeeOther());
+        assertThat(page(session, agent, "/escalated/admin/settings/two-factor").get("props").get("flash")
+                .get("error").asText()).startsWith("Two-factor authentication is already enabled.");
+        TwoFactor kept = enrolments.findByAgentId(agent.getId()).orElseThrow();
+        assertThat(kept.isConfirmed()).isTrue();
+        assertThat(kept.getSecret()).isEqualTo(stored);
+    }
+
+    @Test
+    void aSetupWaitsForAConfirmationInProgress() throws Exception {
+        AgentProfile agent = staff(agents, "agent", false, null);
+        Matcher secret = SECRET.matcher(twoFactor.setup(agent).qrUri());
+        assertThat(secret.find()).isTrue();
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try {
+            Future<?> setup = new TransactionTemplate(transactions).execute(confirming -> {
+                assertThat(twoFactor.confirm(agent.getId(), twoFactor.codeAt(secret.group(1), Instant.now())))
+                        .isPresent();
+                enrolments.flush();
+                Future<?> started = pool.submit(() -> twoFactor.setup(agent));
+                assertThatThrownBy(() -> started.get(500, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
+                return started;
+            });
+            assertThatThrownBy(() -> setup.get(30, TimeUnit.SECONDS))
+                    .hasCauseInstanceOf(TwoFactorService.AlreadyEnabledException.class);
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(twoFactor.confirmedFor(agent.getId())).isPresent();
+    }
+
+    @Test
     void theVerifyRouteIsThrottled() throws Exception {
         AgentProfile agent = staff(agents, "agent", false, null);
         enrol(agent);
         MockHttpSession session = new MockHttpSession();
         for (int i = 0; i < 5; i++) {
-            verify(session, agent, "{\"code\":\"000000\"}").andExpect(status().isSeeOther());
+            verify(session, agent, "{\"code\":\"abcdef\"}").andExpect(status().isSeeOther());
         }
-        verify(session, agent, "{\"code\":\"000000\"}").andExpect(status().isTooManyRequests());
+        verify(session, agent, "{\"code\":\"abcdef\"}").andExpect(status().isTooManyRequests());
     }
 
     @Test
@@ -295,11 +429,12 @@ class TwoFactorEnforcementTest {
     @ParameterizedTest
     @CsvSource(delimiter = '|', quoteCharacter = '`', value = {
         "{}|code",
+        "{|code",
         "{\"code\":\" \"}|code",
         "{\"code\":\"abcdef\"}|code",
         "{\"recovery_code\":\"AAAA1111-BBBB2222\"}|recovery_code",
         "{\"code\":[\"1\"]}|code",
-        "{\"code\":123456}|code",
+        "{\"code\":1}|code",
         "{\"recovery_code\":{\"a\":1}}|recovery_code",
     })
     void disablingIsRefusedWithoutAValidCode(String body, String field) throws Exception {
@@ -315,6 +450,30 @@ class TwoFactorEnforcementTest {
         assertThat(props.get("errors").has(field)).isTrue();
         assertThat(props.get("enabled").asBoolean()).isTrue();
         assertThat(enrolments.findByAgentId(agent.getId()).orElseThrow().getRecoveryCodes()).isEqualTo(recoveryCodes);
+    }
+
+    @Test
+    void theRequestIsReadBeforeTheEnrolmentIsLocked() {
+        AgentProfile agent = staff(agents, "agent", false, null);
+        String code = nextCode(enrol(agent));
+        List<Boolean> readInTransaction = new ArrayList<>();
+        MockHttpServletRequest request = new MockHttpServletRequest() {
+            @Override
+            public ServletInputStream getInputStream() {
+                readInTransaction.add(TransactionSynchronizationManager.isActualTransactionActive());
+                return super.getInputStream();
+            }
+        };
+        request.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        request.setContent(("{\"code\":\"" + code + "\"}").getBytes(StandardCharsets.UTF_8));
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+        try {
+            controller.disable(request, UsernamePasswordAuthenticationToken.authenticated(agent.getEmail(), null, List.of()));
+        } finally {
+            RequestContextHolder.resetRequestAttributes();
+        }
+        assertThat(readInTransaction).containsExactly(false);
+        assertThat(enrolments.findByAgentId(agent.getId())).isEmpty();
     }
 
     @Test
@@ -367,11 +526,12 @@ class TwoFactorEnforcementTest {
         assertThat(enrolments.findByAgentId(agent.getId())).isPresent();
     }
 
-    @Test
-    void anUnfinishedSetupIsRemovedWithoutACode() throws Exception {
+    @ParameterizedTest
+    @ValueSource(strings = {"{}", "{", "{\"code\":[1]}"})
+    void anUnfinishedSetupIsRemovedWithoutACode(String body) throws Exception {
         AgentProfile agent = staff(agents, "agent", false, null);
         twoFactor.setup(agent);
-        disable(new MockHttpSession(), agent, "{}").andExpect(status().isSeeOther());
+        disable(new MockHttpSession(), agent, body).andExpect(status().isSeeOther());
         assertThat(enrolments.findByAgentId(agent.getId())).isEmpty();
     }
 
