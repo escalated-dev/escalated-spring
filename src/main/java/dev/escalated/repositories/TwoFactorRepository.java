@@ -30,7 +30,14 @@ public interface TwoFactorRepository extends JpaRepository<TwoFactor, Long> {
             + " AND (t.lastUsedStep IS NULL OR t.lastUsedStep < :step)")
     int consumeStep(@Param("id") Long id, @Param("step") Long step, @Param("now") Instant now);
 
-    /** As above, at this moment. */
+    /** Writes the recovery codes and the last accepted time step, which saving an enrolment does not. */
+    @Modifying
+    @Query("UPDATE TwoFactor t SET t.recoveryCodes = :codes, t.lastUsedStep = :step, t.updatedAt = :now"
+            + " WHERE t.id = :id")
+    int writeCodes(@Param("id") Long id, @Param("codes") String codes, @Param("step") Long step,
+                   @Param("now") Instant now);
+
+    /** Like {@code consumeStep} with a time, at this moment. */
     default int consumeStep(Long id, Long step) {
         return consumeStep(id, step, Instant.now());
     }

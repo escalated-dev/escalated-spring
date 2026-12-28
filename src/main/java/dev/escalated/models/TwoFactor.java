@@ -11,7 +11,7 @@ import java.time.Instant;
  * confirms it. The secret and the recovery codes are stored encrypted and never serialised.
  */
 @Entity
-// Writes only what changed, so a copy read earlier cannot put used codes back.
+// Writes only what changed, so a managed copy read earlier does not put the rest back.
 @org.hibernate.annotations.DynamicUpdate
 @Table(name = "escalated_two_factors")
 public class TwoFactor extends BaseEntity {
@@ -24,16 +24,20 @@ public class TwoFactor extends BaseEntity {
     @Column(name = "secret", nullable = false, columnDefinition = "TEXT")
     private String secret;
 
-    /** The unused recovery codes, a JSON array, encrypted. */
+    /**
+     * The unused recovery codes, a JSON array, encrypted. Like the last used step, saving an existing
+     * enrolment never writes them, so an instance read earlier cannot put used codes back:
+     * {@code TwoFactorRepository} has the queries that do.
+     */
     @JsonIgnore
-    @Column(name = "recovery_codes", columnDefinition = "TEXT")
+    @Column(name = "recovery_codes", columnDefinition = "TEXT", updatable = false)
     private String recoveryCodes;
 
     @Column(name = "confirmed_at")
     private Instant confirmedAt;
 
     /** The time step of the last code accepted: that step and earlier ones are refused. */
-    @Column(name = "last_used_step")
+    @Column(name = "last_used_step", updatable = false)
     private Long lastUsedStep;
 
     public Long getAgentId() {

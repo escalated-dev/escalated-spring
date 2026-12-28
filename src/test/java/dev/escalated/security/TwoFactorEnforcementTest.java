@@ -763,15 +763,48 @@ class TwoFactorEnforcementTest {
     }
 
     @Test
+    void savingAnInstanceReadBeforeDoesNotBringUsedCodesBack() {
+        AgentProfile agent = staff(agents, "agent", false, null);
+        TwoFactorService.Setup setup = twoFactor.setup(agent);
+        Matcher secret = SECRET.matcher(setup.qrUri());
+        assertThat(secret.find()).isTrue();
+        assertThat(twoFactor.confirm(agent.getId(), twoFactor.codeAt(secret.group(1), Instant.now()))).isPresent();
+        TwoFactor read = enrolments.findByAgentId(agent.getId()).orElseThrow();
+        String next = nextCode(secret.group(1));
+        assertThat(twoFactor.verifyAndConsume(read, next)).isTrue();
+        assertThat(twoFactor.useRecoveryCode(read, setup.recoveryCodes().get(0))).isTrue();
+        enrolments.save(read);
+
+        TwoFactor stored = enrolments.findByAgentId(agent.getId()).orElseThrow();
+        assertThat(twoFactor.verifyAndConsume(stored, next)).isFalse();
+        assertThat(twoFactor.useRecoveryCode(stored, setup.recoveryCodes().get(0))).isFalse();
+        assertThat(twoFactor.useRecoveryCode(stored, setup.recoveryCodes().get(1))).isTrue();
+    }
+
+    @Test
+    void aNewSetupReplacesTheCodesAndTheLastStep() {
+        AgentProfile agent = staff(agents, "agent", false, null);
+        twoFactor.setup(agent);
+        new JdbcTemplate(dataSource).update(
+                "UPDATE escalated_two_factors SET last_used_step = 99999999999 WHERE agent_id = ?", agent.getId());
+        TwoFactorService.Setup setup = twoFactor.setup(agent);
+        Matcher secret = SECRET.matcher(setup.qrUri());
+        assertThat(secret.find()).isTrue();
+        assertThat(twoFactor.confirm(agent.getId(), twoFactor.codeAt(secret.group(1), Instant.now())))
+                .contains(setup.recoveryCodes());
+        TwoFactor stored = enrolments.findByAgentId(agent.getId()).orElseThrow();
+        assertThat(twoFactor.useRecoveryCode(stored, setup.recoveryCodes().get(0))).isTrue();
+    }
+
+    @Test
     void aSuspendedTransactionDoesNotBringUsedCodesBack() {
         AgentProfile agent = staff(agents, "agent", false, null);
         TwoFactorService.Setup setup = twoFactor.setup(agent);
         Matcher secret = SECRET.matcher(setup.qrUri());
         assertThat(secret.find()).isTrue();
         assertThat(twoFactor.confirm(agent.getId(), twoFactor.codeAt(secret.group(1), Instant.now()))).isPresent();
-        TwoFactor fresh = enrolments.findByAgentId(agent.getId()).orElseThrow();
-        fresh.setLastUsedStep(null);
-        enrolments.save(fresh);
+        new JdbcTemplate(dataSource).update(
+                "UPDATE escalated_two_factors SET last_used_step = NULL WHERE agent_id = ?", agent.getId());
         String now = twoFactor.codeAt(secret.group(1), Instant.now());
         String next = nextCode(secret.group(1));
 

@@ -30,7 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Update the published `@escalated-dev/escalated` UI assets together with this version. Older ones do not ask for the code that turning two-factor off now needs.
 - Nothing changes for beans that Spring creates. Code that calls the two-factor classes itself: the `TwoFactorService` constructor takes the `escalatedEntityManagerFactory` last, the `TwoFactorUiController` constructor an `ObjectProvider<GuestRateLimitStore>` last, and `TwoFactorUiController.disable` the request first.
-- `TwoFactorService.setup` throws `AlreadyEnabledException` while a confirmed enrolment exists, and `ConcurrencyFailureException` when another setup was started at the same moment. A lock that is not granted in time is a `ConcurrencyFailureException` too, here and in the other methods that change an enrolment. `verifyAndConsume` no longer sets the time step on the `TwoFactor` passed in. `disable` and `reset` still need no code.
+- `TwoFactorService.setup` throws `AlreadyEnabledException` while a confirmed enrolment exists, and `ConcurrencyFailureException` when another setup was started at the same moment. A lock that is not granted in time is a `ConcurrencyFailureException` too, here and in the other methods that change an enrolment. `verifyAndConsume` no longer sets the time step on the `TwoFactor` passed in. Saving an existing `TwoFactor` no longer writes `recoveryCodes` and `lastUsedStep`, so an instance read earlier cannot make used codes valid again; `TwoFactorRepository.writeCodes` writes them. `disable` and `reset` still need no code.
 
 ### Documentation
 

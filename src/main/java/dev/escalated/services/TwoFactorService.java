@@ -191,6 +191,8 @@ public class TwoFactorService {
             }
             throw refused;
         }
+        // For one that is replaced: saving it leaves these as they were.
+        enrolments.writeCodes(enrolment.getId(), enrolment.getRecoveryCodes(), null, Instant.now());
         return new Setup(qrUri(secret, agent.getEmail()), codes);
     }
 
@@ -275,7 +277,6 @@ public class TwoFactorService {
             }
             if (java.security.MessageDigest.isEqual(expected.getBytes(StandardCharsets.US_ASCII),
                     digits.getBytes(StandardCharsets.US_ASCII))) {
-                // Not set on the copy passed in: a transaction that holds it would write it again later.
                 return enrolments.consumeStep(enrolment.getId(), step) == 1;
             }
         }
@@ -306,10 +307,9 @@ public class TwoFactorService {
                     wanted.getBytes(StandardCharsets.UTF_8))) {
                 codes.remove(candidate);
                 String next = encryptor().encrypt(json(codes));
-                // Not on the copy passed in either, for the same reason as the time step.
+                // The row is locked, so its time step is the current one.
                 row.setRecoveryCodes(next);
-                enrolments.save(row);
-                return true;
+                return enrolments.writeCodes(row.getId(), next, row.getLastUsedStep(), Instant.now()) == 1;
             }
         }
         return false;
