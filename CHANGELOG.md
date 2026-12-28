@@ -28,6 +28,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Upgrading
 
 - Update the published `@escalated-dev/escalated` UI assets together with this version. Older ones do not ask for the code that turning two-factor off now needs.
+- Nothing changes for beans that Spring creates. Code that calls the two-factor classes itself: the `TwoFactorService` constructor takes the `escalatedEntityManagerFactory` last, the `TwoFactorUiController` constructor an `ObjectProvider<GuestRateLimitStore>` last, and `TwoFactorUiController.disable` the request first.
+- `TwoFactorService.setup` throws `AlreadyEnabledException` while a confirmed enrolment exists, and `ConcurrencyFailureException` when another setup was started at the same moment. `verifyAndConsume` no longer sets the time step on the `TwoFactor` passed in. `disable` and `reset` still need no code.
 
 ### Documentation
 

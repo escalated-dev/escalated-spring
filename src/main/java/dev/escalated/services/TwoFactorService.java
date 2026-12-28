@@ -266,7 +266,7 @@ public class TwoFactorService {
             if (java.security.MessageDigest.isEqual(expected.getBytes(StandardCharsets.US_ASCII),
                     digits.getBytes(StandardCharsets.US_ASCII))) {
                 // Not set on the copy passed in: a transaction that holds it would write it again later.
-                return enrolments.consumeStep(enrolment.getId(), step, Instant.now()) == 1;
+                return enrolments.consumeStep(enrolment.getId(), step) == 1;
             }
         }
         return false;

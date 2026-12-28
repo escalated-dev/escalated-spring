@@ -22,4 +22,9 @@ public interface TwoFactorRepository extends JpaRepository<TwoFactor, Long> {
     @Query("UPDATE TwoFactor t SET t.lastUsedStep = :step, t.updatedAt = :now WHERE t.id = :id"
             + " AND (t.lastUsedStep IS NULL OR t.lastUsedStep < :step)")
     int consumeStep(@Param("id") Long id, @Param("step") Long step, @Param("now") Instant now);
+
+    /** As above, at this moment. */
+    default int consumeStep(Long id, Long step) {
+        return consumeStep(id, step, Instant.now());
+    }
 }

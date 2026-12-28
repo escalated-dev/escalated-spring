@@ -632,6 +632,21 @@ class TwoFactorEnforcementTest {
                 .isAfter(recovered.getUpdatedAt());
     }
 
+    /** The signature hosts may already call. */
+    @Test
+    void aStepCanBeUsedOnceWithoutGivingATime() {
+        AgentProfile agent = staff(agents, "agent", false, null);
+        enrol(agent);
+        TwoFactor before = enrolments.findByAgentId(agent.getId()).orElseThrow();
+        Long next = before.getLastUsedStep() + 1;
+        TransactionTemplate transaction = new TransactionTemplate(transactions);
+        assertThat(transaction.<Integer>execute(tx -> enrolments.consumeStep(before.getId(), next))).isEqualTo(1);
+        assertThat(transaction.<Integer>execute(tx -> enrolments.consumeStep(before.getId(), next))).isZero();
+        TwoFactor after = enrolments.findByAgentId(agent.getId()).orElseThrow();
+        assertThat(after.getLastUsedStep()).isEqualTo(next);
+        assertThat(after.getUpdatedAt()).isAfter(before.getUpdatedAt());
+    }
+
     @Test
     void aSuspendedTransactionDoesNotBringUsedCodesBack() {
         AgentProfile agent = staff(agents, "agent", false, null);
