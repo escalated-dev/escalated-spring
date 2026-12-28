@@ -13,6 +13,7 @@ import dev.escalated.security.AccessFeatures;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
 import jakarta.persistence.EntityNotFoundException;
+import jakarta.persistence.LockModeType;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.security.InvalidKeyException;
@@ -113,14 +114,16 @@ public class TwoFactorService {
     }
 
     /**
-     * The enrolment as stored now, locked until the transaction ends. When the request has read it
-     * before, the first query locks the row but answers with that copy and its old values, so the
-     * copy is dropped and the row read again. A refresh would not do: it reads without a lock, which
-     * on MySQL (REPEATABLE READ) still shows the old row.
+     * The enrolment as stored now, locked until the transaction ends. Only an existing row is
+     * locked, by its ID: on MySQL a locking read that finds nothing locks the gap, and two first
+     * setups would then block each other. The copy just read is dropped, because Hibernate would
+     * answer with its old values.
      */
     private Optional<TwoFactor> locked(Long agentId) {
-        enrolments.findForUpdateByAgentId(agentId).ifPresent(entityManager::detach);
-        return enrolments.findForUpdateByAgentId(agentId);
+        return enrolments.findByAgentId(agentId).map(copy -> {
+            entityManager.detach(copy);
+            return entityManager.find(TwoFactor.class, copy.getId(), LockModeType.PESSIMISTIC_WRITE);
+        });
     }
 
     /** The confirmed enrolment of {@code agentId}, if any. */
@@ -185,7 +188,7 @@ public class TwoFactorService {
         TwoFactor enrolment = pending.get();
         enrolment.setConfirmedAt(Instant.now());
         enrolments.save(enrolment);
-        return Optional.of(recoveryCodesOf(enrolment));
+        return Optional.of(recoveryCodesOf(enrolment.getRecoveryCodes()));
     }
 
     /**
@@ -269,9 +272,11 @@ public class TwoFactorService {
         if (wanted.isEmpty()) {
             return false;
         }
+        // Read once: another request may hold the same instance and change it.
+        String read = enrolment.getRecoveryCodes();
         List<String> codes;
         try {
-            codes = new ArrayList<>(recoveryCodesOf(enrolment));
+            codes = new ArrayList<>(recoveryCodesOf(read));
         } catch (RuntimeException unreadable) {
             return false;
         }
@@ -280,7 +285,7 @@ public class TwoFactorService {
                     wanted.getBytes(StandardCharsets.UTF_8))) {
                 codes.remove(candidate);
                 String next = encryptor().encrypt(json(codes));
-                if (enrolments.replaceRecoveryCodes(enrolment.getId(), enrolment.getRecoveryCodes(), next) != 1) {
+                if (enrolments.replaceRecoveryCodes(enrolment.getId(), read, next) != 1) {
                     return false;
                 }
                 enrolment.setRecoveryCodes(next);
@@ -313,12 +318,12 @@ public class TwoFactorService {
         return encryptor().decrypt(enrolment.getSecret());
     }
 
-    private List<String> recoveryCodesOf(TwoFactor enrolment) {
-        if (enrolment.getRecoveryCodes() == null) {
+    private List<String> recoveryCodesOf(String stored) {
+        if (stored == null) {
             return List.of();
         }
         try {
-            return JSON.readValue(encryptor().decrypt(enrolment.getRecoveryCodes()), new TypeReference<List<String>>() { });
+            return JSON.readValue(encryptor().decrypt(stored), new TypeReference<List<String>>() { });
         } catch (com.fasterxml.jackson.core.JsonProcessingException malformed) {
             return List.of();
         }

@@ -20,6 +20,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.dao.ConcurrencyFailureException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Controller;
@@ -59,7 +61,7 @@ public class TwoFactorUiController {
     private final TwoFactorService twoFactor;
     private final EscalatedAuthorization authorization;
     private final UiRoutes routes;
-    private final Map<String, Deque<Long>> attempts = new ConcurrentHashMap<>();
+    private final Map<Long, Deque<Long>> attempts = new ConcurrentHashMap<>();
 
     public TwoFactorUiController(EscalatedUiRenderer renderer, Inertia inertia, TwoFactorService twoFactor,
                                  EscalatedAuthorization authorization, UiRoutes routes) {
@@ -91,7 +93,7 @@ public class TwoFactorUiController {
         }
         TwoFactorService.Setup setup;
         try {
-            setup = twoFactor.setup(profile);
+            setup = startSetup(profile);
         } catch (TwoFactorService.AlreadyEnabledException enabled) {
             inertia.flash("error", enabled.getMessage());
             return back();
@@ -105,6 +107,15 @@ public class TwoFactorUiController {
         flash.put("recovery_codes", setup.recoveryCodes());
         inertia.flash("two_factor_setup", flash);
         return back();
+    }
+
+    private TwoFactorService.Setup startSetup(AgentProfile profile) {
+        try {
+            return twoFactor.setup(profile);
+        } catch (DataIntegrityViolationException | ConcurrencyFailureException concurrent) {
+            // Another first setup of this user was stored at the same moment: replace it.
+            return twoFactor.setup(profile);
+        }
     }
 
     @PostMapping("/admin/settings/two-factor/confirm")
@@ -138,7 +149,7 @@ public class TwoFactorUiController {
     public ResponseEntity<Void> disable(HttpServletRequest request, Authentication user) {
         AgentProfile profile = profile(user).orElse(null);
         if (profile != null) {
-            if (!allowAttempt(user.getName())) {
+            if (!allowAttempt(profile.getId())) {
                 return tooManyAttempts();
             }
             // Read before the enrolment is locked, so a slow request does not hold the lock.
@@ -165,11 +176,11 @@ public class TwoFactorUiController {
 
     @PostMapping("/two-factor/challenge")
     public ResponseEntity<Void> verify(HttpServletRequest request, Authentication user) {
-        if (!allowAttempt(user.getName())) {
+        Optional<AgentProfile> profile = profile(user);
+        if (profile.isPresent() && !allowAttempt(profile.get().getId())) {
             return tooManyAttempts();
         }
-        Optional<TwoFactor> enrolment = twoFactor.profile(user.getName())
-                .flatMap(profile -> twoFactor.confirmedFor(profile.getId()));
+        Optional<TwoFactor> enrolment = profile.flatMap(agent -> twoFactor.confirmedFor(agent.getId()));
         if (enrolment.isEmpty()) {
             return inertia.redirect(intended(request, user));
         }
@@ -218,9 +229,10 @@ public class TwoFactorUiController {
         return ResponseEntity.status(429).header("Retry-After", "60").build();
     }
 
-    private boolean allowAttempt(String user) {
+    /** By agent, not by the name signed in with: several spellings may find the same agent. */
+    private boolean allowAttempt(Long agentId) {
         long now = System.currentTimeMillis();
-        Deque<Long> recent = attempts.computeIfAbsent(user, key -> new ArrayDeque<>());
+        Deque<Long> recent = attempts.computeIfAbsent(agentId, key -> new ArrayDeque<>());
         synchronized (recent) {
             while (!recent.isEmpty() && now - recent.peekFirst() > 60_000) {
                 recent.pollFirst();

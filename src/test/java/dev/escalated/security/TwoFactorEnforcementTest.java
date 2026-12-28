@@ -33,6 +33,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.IntStream;
@@ -421,6 +422,95 @@ class TwoFactorEnforcementTest {
             twoFactor.setup(agent);
         });
         assertThat(enrolments.findByAgentId(agent.getId()).orElseThrow().isConfirmed()).isFalse();
+    }
+
+    /** On MySQL two transactions that both locked "no enrolment" could not both insert one. */
+    @Test
+    void twoAgentsCanStartTheirFirstSetupAtTheSameMoment() throws Exception {
+        List<AgentProfile> staff = List.of(staff(agents, "one", false, null), staff(agents, "two", false, null));
+        CyclicBarrier bothLooked = new CyclicBarrier(2);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            List<Future<TwoFactorService.Setup>> setups = new ArrayList<>();
+            for (AgentProfile agent : staff) {
+                setups.add(pool.submit(() -> new TransactionTemplate(transactions).execute(status -> {
+                    twoFactor.disableOwn(agent.getId(), enrolment -> { });
+                    try {
+                        bothLooked.await(20, TimeUnit.SECONDS);
+                    } catch (Exception interrupted) {
+                        throw new IllegalStateException(interrupted);
+                    }
+                    return twoFactor.setup(agent);
+                })));
+            }
+            for (Future<TwoFactorService.Setup> setup : setups) {
+                assertThat(setup.get(30, TimeUnit.SECONDS).recoveryCodes()).hasSize(8);
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    void aSecondFirstSetupOfTheSameAgentReplacesTheOneStoredMeanwhile() throws Exception {
+        AgentProfile agent = staff(agents, "agent", false, null);
+        MockHttpSession session = new MockHttpSession();
+        AtomicReference<String> first = new AtomicReference<>();
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try {
+            Future<Integer> second = new TransactionTemplate(transactions).execute(storing -> {
+                twoFactor.setup(agent);
+                first.set(enrolments.findByAgentId(agent.getId()).orElseThrow().getSecret());
+                Future<Integer> started = pool.submit(() -> mvc.perform(post("/escalated/admin/settings/two-factor/setup")
+                        .session(session).with(user(agent.getEmail())).with(xsrf()).header("X-Inertia", "true"))
+                        .andReturn().getResponse().getStatus());
+                assertThatThrownBy(() -> started.get(500, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
+                return started;
+            });
+            assertThat(second.get(30, TimeUnit.SECONDS)).isEqualTo(303);
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(enrolments.findByAgentId(agent.getId()).orElseThrow().getSecret()).isNotEqualTo(first.get());
+        assertThat(page(session, agent, "/escalated/admin/settings/two-factor").get("props").get("flash")
+                .get("two_factor_setup").get("recovery_codes").size()).isEqualTo(8);
+    }
+
+    @Test
+    void aRecoveryCodeIsRefusedWhenTheSameInstanceChangesMeanwhile() {
+        AgentProfile agent = staff(agents, "agent", false, null);
+        String recovery = enrolWithRecoveryCode(agent);
+        TwoFactor stored = enrolments.findByAgentId(agent.getId()).orElseThrow();
+        String before = stored.getRecoveryCodes();
+        assertThat(twoFactor.useRecoveryCode(stored, recovery)).isTrue();
+
+        // One instance for two requests: the other one stores its result while this one is checking.
+        TwoFactor shared = new TwoFactor() {
+            private int reads;
+
+            @Override
+            public String getRecoveryCodes() {
+                return reads++ < 2 ? before : stored.getRecoveryCodes();
+            }
+        };
+        shared.setId(stored.getId());
+        assertThat(twoFactor.useRecoveryCode(shared, recovery)).isFalse();
+    }
+
+    @Test
+    void theAttemptLimitFollowsTheAgentNotTheNameSignedInWith() throws Exception {
+        AgentProfile agent = staff(agents, "agent", false, null);
+        enrol(agent);
+        for (int i = 0; i < 3; i++) {
+            disable(passed(agent), agent, "{\"code\":\"abcdef\"}").andExpect(status().isSeeOther());
+        }
+        agent.setEmail("renamed-" + agent.getEmail());
+        AgentProfile renamed = agents.save(agent);
+        for (int i = 0; i < 2; i++) {
+            verify(new MockHttpSession(), renamed, "{\"code\":\"abcdef\"}").andExpect(status().isSeeOther());
+        }
+        verify(new MockHttpSession(), renamed, "{\"code\":\"abcdef\"}").andExpect(status().isTooManyRequests());
+        disable(passed(renamed), renamed, "{\"code\":\"abcdef\"}").andExpect(status().isTooManyRequests());
     }
 
     @Test
