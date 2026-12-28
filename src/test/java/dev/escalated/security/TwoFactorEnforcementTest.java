@@ -30,6 +30,7 @@ import jakarta.servlet.ServletInputStream;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
+import java.sql.Connection;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -51,6 +52,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -61,7 +63,11 @@ import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.dao.CannotAcquireLockException;
+import org.springframework.dao.ConcurrencyFailureException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpSession;
@@ -106,6 +112,7 @@ class TwoFactorEnforcementTest {
     @Autowired private ApiTokenService apiTokens;
     @Autowired private ApplicationEventPublisher events;
     @Autowired private PlatformTransactionManager transactions;
+    @Autowired private DataSource dataSource;
     @Autowired private TwoFactorUiController controller;
     @Autowired private EscalatedUiRenderer renderer;
     @Autowired private Inertia inertia;
@@ -346,7 +353,11 @@ class TwoFactorEnforcementTest {
 
     /** Starts {@code request} in the pool, and returns once {@code method} of the service has read the enrolment. */
     private <T> Future<T> startedAndRead(ExecutorService pool, String method, Callable<T> request) {
-        CountDownLatch read = new CountDownLatch(1);
+        return startedAndRead(pool, method, 1, request);
+    }
+
+    private <T> Future<T> startedAndRead(ExecutorService pool, String method, int reads, Callable<T> request) {
+        CountDownLatch read = new CountDownLatch(reads);
         TwoFactorRepository signalling = (TwoFactorRepository) Proxy.newProxyInstance(
                 getClass().getClassLoader(), new Class<?>[] {TwoFactorRepository.class}, (proxy, called, args) -> {
                     Object found;
@@ -535,6 +546,110 @@ class TwoFactorEnforcementTest {
         assertThat(page(session, agent, "/escalated/admin/settings/two-factor").get("props").get("flash")
                 .get("two_factor_setup").get("recovery_codes").size()).isEqualTo(8);
         assertThat(twoFactor.secretOf(enrolments.findByAgentId(agent.getId()).orElseThrow())).isNotEqualTo(kept);
+    }
+
+    @Test
+    void aFirstSetupThatLosesFailsAsAConcurrentOne() throws Exception {
+        AgentProfile agent = staff(agents, "agent", false, null);
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try {
+            Future<?> second = new TransactionTemplate(transactions).execute(storing -> {
+                twoFactor.setup(agent);
+                // It has looked twice and found nothing, so it inserts.
+                return startedAndRead(pool, "setup", 2, () -> twoFactor.setup(agent));
+            });
+            assertThatThrownBy(() -> second.get(30, TimeUnit.SECONDS))
+                    .hasCauseInstanceOf(ConcurrencyFailureException.class);
+        } finally {
+            pool.shutdownNow();
+        }
+        // Any other failure stays what it is.
+        assertThatThrownBy(() -> twoFactor.setup(new AgentProfile()))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void aLockThatIsNotGrantedInTimeIsAConcurrencyFailure() throws Exception {
+        AgentProfile agent = staff(agents, "agent", false, null);
+        String recovery = enrolWithRecoveryCode(agent);
+        TwoFactor enrolment = enrolments.findByAgentId(agent.getId()).orElseThrow();
+        String database;
+        try (Connection connection = dataSource.getConnection()) {
+            database = connection.getMetaData().getDatabaseProductName();
+        }
+        // Set and put back on the connection of the waiting transaction.
+        List<String> wait = switch (database) {
+            case "PostgreSQL" -> List.of("SET LOCAL lock_timeout = '200ms'", "");
+            case "MySQL" -> List.of("SET innodb_lock_wait_timeout = 1", "SET innodb_lock_wait_timeout = DEFAULT");
+            default -> List.of("SET LOCK_TIMEOUT 200", "SET LOCK_TIMEOUT 2000");
+        };
+        JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+        TransactionTemplate other = new TransactionTemplate(transactions);
+        other.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        new TransactionTemplate(transactions).executeWithoutResult(holding -> {
+            jdbc.queryForList("SELECT id FROM escalated_two_factors WHERE id = ? FOR UPDATE", enrolment.getId());
+            for (Runnable change : List.<Runnable>of(
+                    () -> twoFactor.setup(agent),
+                    () -> twoFactor.confirm(agent.getId(), "123456"),
+                    () -> twoFactor.useRecoveryCode(enrolment, recovery),
+                    () -> twoFactor.disableOwn(agent.getId(), locked -> { }),
+                    () -> twoFactor.reset(agent.getEmail()))) {
+                assertThatThrownBy(() -> other.executeWithoutResult(waiting -> {
+                    jdbc.execute(wait.get(0));
+                    try {
+                        change.run();
+                    } finally {
+                        if (!wait.get(1).isEmpty()) {
+                            jdbc.execute(wait.get(1));
+                        }
+                    }
+                })).isInstanceOf(ConcurrencyFailureException.class);
+            }
+        });
+        assertThat(twoFactor.useRecoveryCode(enrolment, recovery)).isTrue();
+    }
+
+    @Test
+    void whenTheEnrolmentCannotBeLockedTheUserIsAskedToTryAgain() throws Exception {
+        AgentProfile agent = staff(agents, "agent", false, null);
+        String recovery = enrolWithRecoveryCode(agent);
+        AgentProfile pending = staff(agents, "pending", false, null);
+        twoFactor.setup(pending);
+        TwoFactorRepository busy = (TwoFactorRepository) Proxy.newProxyInstance(
+                getClass().getClassLoader(), new Class<?>[] {TwoFactorRepository.class}, (proxy, called, args) -> {
+                    if (called.getName().equals("lockById")) {
+                        throw new CannotAcquireLockException("busy");
+                    }
+                    return called.invoke(enrolments, args);
+                });
+        String body = "{\"recovery_code\":\"" + recovery + "\"}";
+        MockHttpSession challenged = new MockHttpSession();
+        MockHttpSession disabling = passed(agent);
+        MockHttpSession confirming = new MockHttpSession();
+        Object target = AopTestUtils.getTargetObject(twoFactor);
+        ReflectionTestUtils.setField(target, "enrolments", busy);
+        try {
+            verify(challenged, agent, body).andExpect(status().isSeeOther());
+            disable(disabling, agent, body).andExpect(status().isSeeOther());
+            for (String action : List.of("setup", "confirm")) {
+                mvc.perform(post("/escalated/admin/settings/two-factor/" + action).session(confirming)
+                        .with(user(pending.getEmail())).with(xsrf()).header("X-Inertia", "true")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"code\":\"123456\"}"))
+                        .andExpect(status().isSeeOther());
+            }
+        } finally {
+            ReflectionTestUtils.setField(target, "enrolments", enrolments);
+        }
+        String again = "Please try again.";
+        String settings = "/escalated/admin/settings/two-factor";
+        assertThat(page(challenged, agent, "/escalated/two-factor/challenge").at("/props/errors/recovery_code")
+                .asText()).endsWith(again);
+        assertThat(page(disabling, agent, settings).at("/props/errors/recovery_code").asText()).endsWith(again);
+        JsonNode props = page(confirming, pending, settings).get("props");
+        assertThat(props.at("/errors/code").asText()).endsWith(again);
+        assertThat(props.at("/flash/error").asText()).endsWith(again);
+        assertThat(twoFactor.useRecoveryCode(enrolments.findByAgentId(agent.getId()).orElseThrow(), recovery))
+                .isTrue();
     }
 
     /** One instance for two requests: the other one stores its result while this one is checking. */

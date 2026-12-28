@@ -22,12 +22,12 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.dao.ConcurrencyFailureException;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Controller;
@@ -110,10 +110,7 @@ public class TwoFactorUiController {
         } catch (TwoFactorService.AlreadyEnabledException enabled) {
             inertia.flash("error", enabled.getMessage());
             return back();
-        } catch (DataIntegrityViolationException | ConcurrencyFailureException concurrent) {
-            if (twoFactor.enrolment(profile.getId()).isEmpty()) {
-                throw concurrent;
-            }
+        } catch (ConcurrencyFailureException concurrent) {
             // The other one may already be shown: keep it.
             inertia.flash("error", "Another two-factor setup was started at the same moment. Please try again.");
             return back();
@@ -135,7 +132,8 @@ public class TwoFactorUiController {
         if (profile == null) {
             return ResponseEntity.status(403).build();
         }
-        String code = UiInput.of(request).string("code");
+        UiInput input = UiInput.of(request);
+        String code = input.string("code");
         if (code == null) {
             throw UiInput.invalid("code", "The code field is required.");
         }
@@ -145,7 +143,7 @@ public class TwoFactorUiController {
         if (twoFactor.enrolment(profile.getId()).filter(e -> !e.isConfirmed()).isEmpty()) {
             throw UiInput.invalid("code", "No pending two-factor setup found.");
         }
-        Optional<List<String>> codes = twoFactor.confirm(profile.getId(), code);
+        Optional<List<String>> codes = orTryAgain(input, () -> twoFactor.confirm(profile.getId(), code));
         if (codes.isEmpty()) {
             throw UiInput.invalid("code", "Invalid verification code.");
         }
@@ -166,7 +164,10 @@ public class TwoFactorUiController {
             }
             // Read before the enrolment is locked, so a slow request does not hold the lock.
             UiInput input = inputOrEmpty(request);
-            twoFactor.disableOwn(profile.getId(), enrolment -> requireCode(input, request, user, enrolment));
+            orTryAgain(input, () -> {
+                twoFactor.disableOwn(profile.getId(), enrolment -> requireCode(input, request, user, enrolment));
+                return null;
+            });
         }
         inertia.flash("success", "Two-factor authentication disabled.");
         return back();
@@ -197,7 +198,11 @@ public class TwoFactorUiController {
         if (enrolment.isEmpty()) {
             return inertia.redirect(intended(request, user));
         }
-        requireCode(UiInput.of(request), request, user, enrolment.get());
+        UiInput input = UiInput.of(request);
+        orTryAgain(input, () -> {
+            requireCode(input, request, user, enrolment.get());
+            return null;
+        });
         TwoFactorSession.markPassed(request, user.getName());
         return inertia.redirect(intended(request, user));
     }
@@ -208,6 +213,16 @@ public class TwoFactorUiController {
             return UiInput.of(request);
         } catch (RuntimeException unreadable) {
             return UiInput.of(Map.of());
+        }
+    }
+
+    /** The result of {@code change}, or a field error when the enrolment cannot be locked in time. */
+    private static <T> T orTryAgain(UiInput input, Supplier<T> change) {
+        try {
+            return change.get();
+        } catch (ConcurrencyFailureException busy) {
+            throw UiInput.invalid(input.string("recovery_code") != null ? "recovery_code" : "code",
+                    "Your two-factor settings are being changed by another request. Please try again.");
         }
     }
 

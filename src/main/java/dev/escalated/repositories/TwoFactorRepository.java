@@ -1,9 +1,11 @@
 package dev.escalated.repositories;
 
 import dev.escalated.models.TwoFactor;
+import jakarta.persistence.LockModeType;
 import java.time.Instant;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -13,6 +15,11 @@ import org.springframework.stereotype.Repository;
 public interface TwoFactorRepository extends JpaRepository<TwoFactor, Long> {
 
     Optional<TwoFactor> findByAgentId(Long agentId);
+
+    /** The enrolment, locked to the end of the transaction, or nothing once it is deleted. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT t FROM TwoFactor t WHERE t.id = :id")
+    Optional<TwoFactor> lockById(@Param("id") Long id);
 
     /**
      * Records {@code step} as the last accepted time step, only when it is later than the one

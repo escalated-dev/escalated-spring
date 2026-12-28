@@ -13,7 +13,6 @@ import dev.escalated.security.AccessFeatures;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
 import jakarta.persistence.EntityNotFoundException;
-import jakarta.persistence.LockModeType;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.security.InvalidKeyException;
@@ -28,9 +27,11 @@ import java.util.Optional;
 import java.util.function.Consumer;
 import javax.crypto.spec.SecretKeySpec;
 import org.apache.commons.codec.binary.Base32;
+import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.env.Environment;
 import org.springframework.dao.ConcurrencyFailureException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.orm.jpa.SharedEntityManagerCreator;
 import org.springframework.security.crypto.encrypt.Encryptors;
 import org.springframework.security.crypto.encrypt.TextEncryptor;
@@ -123,9 +124,9 @@ public class TwoFactorService {
      * answer with its old values.
      */
     private Optional<TwoFactor> locked(Long agentId) {
-        return enrolments.findByAgentId(agentId).map(copy -> {
+        return enrolments.findByAgentId(agentId).flatMap(copy -> {
             entityManager.detach(copy);
-            return entityManager.find(TwoFactor.class, copy.getId(), LockModeType.PESSIMISTIC_WRITE);
+            return enrolments.lockById(copy.getId());
         });
     }
 
@@ -180,7 +181,16 @@ public class TwoFactorService {
         enrolment.setRecoveryCodes(box.encrypt(json(codes)));
         enrolment.setConfirmedAt(null);
         enrolment.setLastUsedStep(null);
-        enrolments.save(enrolment);
+        try {
+            // A first one is inserted right here, for its generated ID.
+            enrolments.save(enrolment);
+        } catch (DataIntegrityViolationException refused) {
+            if (refused.getCause() instanceof ConstraintViolationException violated
+                    && violated.getKind() == ConstraintViolationException.ConstraintKind.UNIQUE) {
+                throw new ConcurrencyFailureException("Another two-factor setup was started at the same moment.", refused);
+            }
+            throw refused;
+        }
         return new Setup(qrUri(secret, agent.getEmail()), codes);
     }
 
