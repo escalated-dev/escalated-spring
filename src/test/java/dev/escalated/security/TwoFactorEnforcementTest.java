@@ -28,7 +28,10 @@ import dev.escalated.ui.controllers.TwoFactorUiController;
 import hostapp.HostApplication;
 import jakarta.servlet.ServletInputStream;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -40,6 +43,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -267,7 +271,7 @@ class TwoFactorEnforcementTest {
         assertThat(twoFactor.useRecoveryCode(second, recovery)).isFalse();
         assertThat(second.getRecoveryCodes()).isEqualTo(before);
         assertThat(enrolments.findByAgentId(agent.getId()).orElseThrow().getRecoveryCodes())
-                .isEqualTo(first.getRecoveryCodes()).isNotEqualTo(before);
+                .isNotEqualTo(before);
 
         AgentProfile other = staff(agents, "other", false, null);
         String unused = enrolWithRecoveryCode(other);
@@ -517,10 +521,11 @@ class TwoFactorEnforcementTest {
         TwoFactor stored = enrolments.findByAgentId(agent.getId()).orElseThrow();
         String before = stored.getRecoveryCodes();
         assertThat(twoFactor.useRecoveryCode(stored, recovery)).isTrue();
+        TwoFactor changed = enrolments.findByAgentId(agent.getId()).orElseThrow();
 
-        assertThat(twoFactor.useRecoveryCode(changingMeanwhile(before, stored), recovery)).isFalse();
+        assertThat(twoFactor.useRecoveryCode(changingMeanwhile(before, changed), recovery)).isFalse();
         // The same instance passes with a code that was not used.
-        assertThat(twoFactor.useRecoveryCode(changingMeanwhile(before, stored), setup.recoveryCodes().get(1))).isTrue();
+        assertThat(twoFactor.useRecoveryCode(changingMeanwhile(before, changed), setup.recoveryCodes().get(1))).isTrue();
     }
 
     @Test
@@ -585,6 +590,143 @@ class TwoFactorEnforcementTest {
         assertThat(twoFactor.verifyAndConsume(recovered, nextCode(secret.group(1)))).isTrue();
         assertThat(enrolments.findByAgentId(agent.getId()).orElseThrow().getUpdatedAt())
                 .isAfter(recovered.getUpdatedAt());
+    }
+
+    @Test
+    void aSuspendedTransactionDoesNotBringUsedCodesBack() {
+        AgentProfile agent = staff(agents, "agent", false, null);
+        TwoFactorService.Setup setup = twoFactor.setup(agent);
+        Matcher secret = SECRET.matcher(setup.qrUri());
+        assertThat(secret.find()).isTrue();
+        assertThat(twoFactor.confirm(agent.getId(), twoFactor.codeAt(secret.group(1), Instant.now()))).isPresent();
+        TwoFactor fresh = enrolments.findByAgentId(agent.getId()).orElseThrow();
+        fresh.setLastUsedStep(null);
+        enrolments.save(fresh);
+        String now = twoFactor.codeAt(secret.group(1), Instant.now());
+        String next = nextCode(secret.group(1));
+
+        TransactionTemplate other = new TransactionTemplate(transactions);
+        other.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        new TransactionTemplate(transactions).executeWithoutResult(suspended -> {
+            TwoFactor held = enrolments.findByAgentId(agent.getId()).orElseThrow();
+            other.executeWithoutResult(signIn -> {
+                assertThat(twoFactor.useRecoveryCode(held, setup.recoveryCodes().get(0))).isTrue();
+                assertThat(twoFactor.verifyAndConsume(held, now)).isTrue();
+            });
+            other.executeWithoutResult(signIn -> {
+                TwoFactor read = enrolments.findByAgentId(agent.getId()).orElseThrow();
+                assertThat(twoFactor.useRecoveryCode(read, setup.recoveryCodes().get(1))).isTrue();
+                assertThat(twoFactor.verifyAndConsume(read, next)).isTrue();
+            });
+        });
+
+        TwoFactor stored = enrolments.findByAgentId(agent.getId()).orElseThrow();
+        assertThat(twoFactor.useRecoveryCode(stored, setup.recoveryCodes().get(1))).isFalse();
+        assertThat(twoFactor.verifyAndConsume(stored, next)).isFalse();
+        assertThat(twoFactor.useRecoveryCode(stored, setup.recoveryCodes().get(2))).isTrue();
+    }
+
+    @Test
+    void anEnrolmentCanBeResetTwiceAtOnce() {
+        AgentProfile agent = staff(agents, "agent", false, null);
+        enrol(agent);
+        afterReadingACopy(agent, () -> twoFactor.reset(agent.getEmail()), () -> twoFactor.reset(agent.getEmail()));
+        assertThat(enrolments.findByAgentId(agent.getId())).isEmpty();
+    }
+
+    /** Seconds since the start, for a controller and its store. */
+    private static final class Seconds extends Clock {
+        private long at;
+
+        @Override
+        public Instant instant() {
+            return Instant.ofEpochSecond(1_000_000 + at);
+        }
+
+        @Override
+        public ZoneId getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(ZoneId zone) {
+            return this;
+        }
+    }
+
+    private TwoFactorUiController instance(GuestRateLimitStore store, Clock clock) {
+        TwoFactorUiController instance = instance(store);
+        ReflectionTestUtils.setField(instance, "clock", clock);
+        return instance;
+    }
+
+    /** Whether an attempt goes ahead; when it does, its code is refused. */
+    private boolean attempt(TwoFactorUiController instance, AgentProfile who) {
+        try {
+            assertThat(disable(instance, who, "{\"code\":\"abcdef\"}").getStatusCode().value()).isEqualTo(429);
+            return false;
+        } catch (ValidationFailedException wrongCode) {
+            return true;
+        }
+    }
+
+    @Test
+    void atMostFiveAttemptsPassInAnySixtySeconds() {
+        AgentProfile agent = staff(agents, "agent", false, null);
+        enrol(agent);
+        Seconds clock = new Seconds();
+        TwoFactorUiController instance = instance(new InMemoryGuestRateLimitStore(clock), clock);
+        assertThat(attempt(instance, agent)).isTrue();
+        clock.at = 59;
+        for (int i = 0; i < 4; i++) {
+            assertThat(attempt(instance, agent)).isTrue();
+        }
+        assertThat(attempt(instance, agent)).isFalse();
+        // The first one has expired, so one more passes; the four at 59 seconds still count.
+        clock.at = 61;
+        assertThat(attempt(instance, agent)).isTrue();
+        assertThat(attempt(instance, agent)).isFalse();
+        clock.at = 118;
+        ResponseEntity<Void> refused = disable(instance, agent, "{}");
+        assertThat(refused.getStatusCode().value()).isEqualTo(429);
+        assertThat(refused.getHeaders().getFirst("Retry-After")).isEqualTo("2");
+        // The refused ones were not counted.
+        clock.at = 120;
+        for (int i = 0; i < 4; i++) {
+            assertThat(attempt(instance, agent)).isTrue();
+        }
+        assertThat(attempt(instance, agent)).isFalse();
+    }
+
+    @Test
+    void anAttemptTheSharedStoreRefusesDoesNotCountHere() {
+        AgentProfile agent = staff(agents, "agent", false, null);
+        enrol(agent);
+        Seconds clock = new Seconds();
+        GuestRateLimitStore store = new InMemoryGuestRateLimitStore(clock);
+        TwoFactorUiController one = instance(store, clock);
+        for (int i = 0; i < 5; i++) {
+            assertThat(attempt(one, agent)).isTrue();
+        }
+        AtomicBoolean down = new AtomicBoolean();
+        TwoFactorUiController two = instance((key, window) -> {
+            if (down.get()) {
+                throw new IllegalStateException("store unavailable");
+            }
+            return store.increment(key, window);
+        }, clock);
+        clock.at = 50;
+        for (int i = 0; i < 5; i++) {
+            assertThat(attempt(two, agent)).isFalse();
+        }
+        down.set(true);
+        assertThatThrownBy(() -> attempt(two, agent)).hasMessage("store unavailable");
+        down.set(false);
+        clock.at = 60;
+        for (int i = 0; i < 5; i++) {
+            assertThat(attempt(two, agent)).isTrue();
+        }
+        assertThat(attempt(two, agent)).isFalse();
     }
 
     private TwoFactorUiController instance(GuestRateLimitStore store) {

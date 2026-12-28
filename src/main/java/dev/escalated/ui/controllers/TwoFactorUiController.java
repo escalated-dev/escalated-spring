@@ -12,7 +12,11 @@ import dev.escalated.ui.Inertia;
 import dev.escalated.ui.UiInput;
 import dev.escalated.ui.UiRoutes;
 import jakarta.servlet.http.HttpServletRequest;
+import java.time.Clock;
 import java.time.Duration;
+import java.util.ArrayDeque;
+import java.util.Deque;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -65,6 +69,8 @@ public class TwoFactorUiController {
     private final EscalatedAuthorization authorization;
     private final UiRoutes routes;
     private final GuestRateLimitStore limits;
+    private final Map<Long, Deque<Long>> attempts = new HashMap<>();
+    private Clock clock = Clock.systemUTC();
 
     public TwoFactorUiController(EscalatedUiRenderer renderer, Inertia inertia, TwoFactorService twoFactor,
                                  EscalatedAuthorization authorization, UiRoutes routes,
@@ -234,15 +240,55 @@ public class TwoFactorUiController {
 
     /**
      * Counts an attempt: null when it may go ahead, otherwise the 429. By agent, not by the name
-     * signed in with: several spellings may find the same agent. When the store fails, so does the
-     * request, before any code is checked.
+     * signed in with: several spellings may find the same agent. At most 5 in any 60 seconds here,
+     * and at most 5 in the store's window for all instances together. When the store fails, so does
+     * the request, before any code is checked.
      */
     private ResponseEntity<Void> refusedAttempt(AgentProfile profile) {
-        GuestRateLimitStore.Hit hit = limits.increment("escalated:two-factor:" + profile.getId(), WINDOW);
-        if (hit.count() <= ATTEMPTS_PER_MINUTE) {
-            return null;
+        long now = clock.millis();
+        long wait = takeAttempt(profile.getId(), now);
+        if (wait > 0) {
+            return tooManyAttempts(wait);
         }
-        long seconds = Math.max(1, (hit.resetsIn().toMillis() + 999) / 1000);
+        GuestRateLimitStore.Hit hit = null;
+        try {
+            hit = limits.increment("escalated:two-factor:" + profile.getId(), WINDOW);
+        } finally {
+            // Refused after all: it must not keep the user out for longer.
+            if (hit == null || hit.count() > ATTEMPTS_PER_MINUTE) {
+                giveBackAttempt(profile.getId(), now);
+            }
+        }
+        return hit.count() > ATTEMPTS_PER_MINUTE ? tooManyAttempts(hit.resetsIn().toMillis()) : null;
+    }
+
+    /** Records an attempt: 0, or without recording it the milliseconds until the next one is allowed. */
+    private long takeAttempt(Long agentId, long now) {
+        synchronized (attempts) {
+            attempts.values().removeIf(recent -> {
+                recent.removeIf(at -> now - at > WINDOW.toMillis());
+                return recent.isEmpty();
+            });
+            Deque<Long> recent = attempts.computeIfAbsent(agentId, key -> new ArrayDeque<>());
+            if (recent.size() >= ATTEMPTS_PER_MINUTE) {
+                return WINDOW.toMillis() - (now - recent.peekFirst()) + 1;
+            }
+            recent.addLast(now);
+            return 0;
+        }
+    }
+
+    private void giveBackAttempt(Long agentId, long at) {
+        synchronized (attempts) {
+            Deque<Long> recent = attempts.get(agentId);
+            if (recent != null) {
+                recent.removeLastOccurrence(at);
+            }
+        }
+    }
+
+    private static ResponseEntity<Void> tooManyAttempts(long waitMillis) {
+        long seconds = Math.max(1, (waitMillis + 999) / 1000);
         return ResponseEntity.status(429).header("Retry-After", String.valueOf(seconds)).build();
     }
 

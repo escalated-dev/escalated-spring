@@ -213,7 +213,7 @@ public class TwoFactorService {
     /** Removes {@code agentId}'s enrolment, pending or confirmed, without a code. */
     @Transactional(transactionManager = EscalatedTransactionManagers.ESCALATED)
     public void disable(Long agentId) {
-        enrolments.findByAgentId(agentId).ifPresent(enrolments::delete);
+        locked(agentId).ifPresent(enrolments::delete);
     }
 
     /**
@@ -258,11 +258,8 @@ public class TwoFactorService {
             }
             if (java.security.MessageDigest.isEqual(expected.getBytes(StandardCharsets.US_ASCII),
                     digits.getBytes(StandardCharsets.US_ASCII))) {
-                if (enrolments.consumeStep(enrolment.getId(), step, Instant.now()) == 1) {
-                    enrolment.setLastUsedStep(step);
-                    return true;
-                }
-                return false;
+                // Not set on the copy passed in: a transaction that holds it would write it again later.
+                return enrolments.consumeStep(enrolment.getId(), step, Instant.now()) == 1;
             }
         }
         return false;
@@ -292,9 +289,9 @@ public class TwoFactorService {
                     wanted.getBytes(StandardCharsets.UTF_8))) {
                 codes.remove(candidate);
                 String next = encryptor().encrypt(json(codes));
+                // Not on the copy passed in either, for the same reason as the time step.
                 row.setRecoveryCodes(next);
                 enrolments.save(row);
-                enrolment.setRecoveryCodes(next);
                 return true;
             }
         }
