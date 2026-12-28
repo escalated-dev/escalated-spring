@@ -108,7 +108,9 @@ public class TwoFactorService {
         return email == null ? Optional.empty() : agents.findByEmail(email);
     }
 
-    @Transactional(transactionManager = EscalatedTransactionManagers.ESCALATED, readOnly = true)
+    // Not read-only, here and below: a host may send read-only transactions to a replica, which can
+    // still miss an enrolment that has just been confirmed.
+    @Transactional(transactionManager = EscalatedTransactionManagers.ESCALATED)
     public Optional<TwoFactor> enrolment(Long agentId) {
         return agentId == null ? Optional.empty() : enrolments.findByAgentId(agentId);
     }
@@ -127,12 +129,13 @@ public class TwoFactorService {
     }
 
     /** The confirmed enrolment of {@code agentId}, if any. */
-    @Transactional(transactionManager = EscalatedTransactionManagers.ESCALATED, readOnly = true)
+    @Transactional(transactionManager = EscalatedTransactionManagers.ESCALATED)
     public Optional<TwoFactor> confirmedFor(Long agentId) {
         return enrolment(agentId).filter(TwoFactor::isConfirmed);
     }
 
     /** Whether the user signed in as {@code email} has a confirmed enrolment. */
+    @Transactional(transactionManager = EscalatedTransactionManagers.ESCALATED)
     public boolean confirmedFor(String email) {
         return profile(email).flatMap(profile -> confirmedFor(profile.getId())).isPresent();
     }
@@ -272,8 +275,8 @@ public class TwoFactorService {
         if (wanted.isEmpty()) {
             return false;
         }
-        // Read once: another request may hold the same instance and change it.
-        String read = enrolment.getRecoveryCodes();
+        // Locked and read from the row: another request may use a different code, or the same one, now.
+        String read = enrolments.lockRecoveryCodes(enrolment.getId()).orElse(null);
         List<String> codes;
         try {
             codes = new ArrayList<>(recoveryCodesOf(read));

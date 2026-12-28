@@ -5,20 +5,21 @@ import dev.escalated.models.TwoFactor;
 import dev.escalated.security.EscalatedAuthorization;
 import dev.escalated.security.TwoFactorSession;
 import dev.escalated.services.TwoFactorService;
+import dev.escalated.services.ratelimit.GuestRateLimitStore;
+import dev.escalated.services.ratelimit.InMemoryGuestRateLimitStore;
 import dev.escalated.ui.EscalatedUiRenderer;
 import dev.escalated.ui.Inertia;
 import dev.escalated.ui.UiInput;
 import dev.escalated.ui.UiRoutes;
 import jakarta.servlet.http.HttpServletRequest;
-import java.util.ArrayDeque;
-import java.util.Deque;
+import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.dao.ConcurrencyFailureException;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -54,6 +55,8 @@ public class TwoFactorUiController {
 
     static final int ATTEMPTS_PER_MINUTE = 5;
 
+    private static final Duration WINDOW = Duration.ofMinutes(1);
+
     private static final Logger log = LoggerFactory.getLogger(TwoFactorUiController.class);
 
     private final EscalatedUiRenderer renderer;
@@ -61,15 +64,17 @@ public class TwoFactorUiController {
     private final TwoFactorService twoFactor;
     private final EscalatedAuthorization authorization;
     private final UiRoutes routes;
-    private final Map<Long, Deque<Long>> attempts = new ConcurrentHashMap<>();
+    private final GuestRateLimitStore limits;
 
     public TwoFactorUiController(EscalatedUiRenderer renderer, Inertia inertia, TwoFactorService twoFactor,
-                                 EscalatedAuthorization authorization, UiRoutes routes) {
+                                 EscalatedAuthorization authorization, UiRoutes routes,
+                                 ObjectProvider<GuestRateLimitStore> store) {
         this.renderer = renderer;
         this.inertia = inertia;
         this.twoFactor = twoFactor;
         this.authorization = authorization;
         this.routes = routes;
+        this.limits = store.getIfAvailable(InMemoryGuestRateLimitStore::new);
     }
 
     // ── Enrolment ───────────────────────────────────────────────────────
@@ -149,8 +154,9 @@ public class TwoFactorUiController {
     public ResponseEntity<Void> disable(HttpServletRequest request, Authentication user) {
         AgentProfile profile = profile(user).orElse(null);
         if (profile != null) {
-            if (!allowAttempt(profile.getId())) {
-                return tooManyAttempts();
+            ResponseEntity<Void> refused = refusedAttempt(profile);
+            if (refused != null) {
+                return refused;
             }
             // Read before the enrolment is locked, so a slow request does not hold the lock.
             UiInput input = inputOrEmpty(request);
@@ -177,8 +183,9 @@ public class TwoFactorUiController {
     @PostMapping("/two-factor/challenge")
     public ResponseEntity<Void> verify(HttpServletRequest request, Authentication user) {
         Optional<AgentProfile> profile = profile(user);
-        if (profile.isPresent() && !allowAttempt(profile.get().getId())) {
-            return tooManyAttempts();
+        ResponseEntity<Void> refused = profile.map(this::refusedAttempt).orElse(null);
+        if (refused != null) {
+            return refused;
         }
         Optional<TwoFactor> enrolment = profile.flatMap(agent -> twoFactor.confirmedFor(agent.getId()));
         if (enrolment.isEmpty()) {
@@ -225,24 +232,18 @@ public class TwoFactorUiController {
         }
     }
 
-    private static ResponseEntity<Void> tooManyAttempts() {
-        return ResponseEntity.status(429).header("Retry-After", "60").build();
-    }
-
-    /** By agent, not by the name signed in with: several spellings may find the same agent. */
-    private boolean allowAttempt(Long agentId) {
-        long now = System.currentTimeMillis();
-        Deque<Long> recent = attempts.computeIfAbsent(agentId, key -> new ArrayDeque<>());
-        synchronized (recent) {
-            while (!recent.isEmpty() && now - recent.peekFirst() > 60_000) {
-                recent.pollFirst();
-            }
-            if (recent.size() >= ATTEMPTS_PER_MINUTE) {
-                return false;
-            }
-            recent.addLast(now);
-            return true;
+    /**
+     * Counts an attempt: null when it may go ahead, otherwise the 429. By agent, not by the name
+     * signed in with: several spellings may find the same agent. When the store fails, so does the
+     * request, before any code is checked.
+     */
+    private ResponseEntity<Void> refusedAttempt(AgentProfile profile) {
+        GuestRateLimitStore.Hit hit = limits.increment("escalated:two-factor:" + profile.getId(), WINDOW);
+        if (hit.count() <= ATTEMPTS_PER_MINUTE) {
+            return null;
         }
+        long seconds = Math.max(1, (hit.resetsIn().toMillis() + 999) / 1000);
+        return ResponseEntity.status(429).header("Retry-After", String.valueOf(seconds)).build();
     }
 
     private String intended(HttpServletRequest request, Authentication user) {

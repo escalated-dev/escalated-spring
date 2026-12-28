@@ -18,6 +18,12 @@ import dev.escalated.repositories.TwoFactorRepository;
 import dev.escalated.services.ApiTokenService;
 import dev.escalated.services.SettingsService;
 import dev.escalated.services.TwoFactorService;
+import dev.escalated.services.ValidationFailedException;
+import dev.escalated.services.ratelimit.GuestRateLimitStore;
+import dev.escalated.services.ratelimit.InMemoryGuestRateLimitStore;
+import dev.escalated.ui.EscalatedUiRenderer;
+import dev.escalated.ui.Inertia;
+import dev.escalated.ui.UiRoutes;
 import dev.escalated.ui.controllers.TwoFactorUiController;
 import hostapp.HostApplication;
 import jakarta.servlet.ServletInputStream;
@@ -25,6 +31,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CyclicBarrier;
@@ -44,16 +51,20 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.authentication.event.InteractiveAuthenticationSuccessEvent;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.util.AopTestUtils;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -90,6 +101,10 @@ class TwoFactorEnforcementTest {
     @Autowired private ApplicationEventPublisher events;
     @Autowired private PlatformTransactionManager transactions;
     @Autowired private TwoFactorUiController controller;
+    @Autowired private EscalatedUiRenderer renderer;
+    @Autowired private Inertia inertia;
+    @Autowired private EscalatedAuthorization authorization;
+    @Autowired private UiRoutes routes;
 
     @Autowired private dev.escalated.config.EscalatedProperties properties;
 
@@ -511,6 +526,107 @@ class TwoFactorEnforcementTest {
         }
         verify(new MockHttpSession(), renamed, "{\"code\":\"abcdef\"}").andExpect(status().isTooManyRequests());
         disable(passed(renamed), renamed, "{\"code\":\"abcdef\"}").andExpect(status().isTooManyRequests());
+    }
+
+    @Test
+    void anotherRecoveryCodeUsedAtTheSameMomentDoesNotGetAValidOneRefused() throws Exception {
+        AgentProfile agent = staff(agents, "agent", false, null);
+        TwoFactorService.Setup setup = twoFactor.setup(agent);
+        Matcher secret = SECRET.matcher(setup.qrUri());
+        assertThat(secret.find()).isTrue();
+        assertThat(twoFactor.confirm(agent.getId(), twoFactor.codeAt(secret.group(1), Instant.now()))).isPresent();
+        String one = setup.recoveryCodes().get(0);
+        String two = setup.recoveryCodes().get(1);
+        TwoFactor shared = enrolments.findByAgentId(agent.getId()).orElseThrow();
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            List<Future<Boolean>> waiting = new TransactionTemplate(transactions).execute(signingIn -> {
+                assertThat(twoFactor.useRecoveryCode(shared, one)).isTrue();
+                Future<Boolean> different = pool.submit(() -> twoFactor.useRecoveryCode(shared, two));
+                Future<Boolean> same = pool.submit(() -> twoFactor.useRecoveryCode(shared, one));
+                assertThatThrownBy(() -> different.get(300, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
+                assertThatThrownBy(() -> same.get(100, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
+                return List.of(different, same);
+            });
+            assertThat(waiting.get(0).get(30, TimeUnit.SECONDS)).isTrue();
+            assertThat(waiting.get(1).get(30, TimeUnit.SECONDS)).isFalse();
+        } finally {
+            pool.shutdownNow();
+        }
+        TwoFactor now = enrolments.findByAgentId(agent.getId()).orElseThrow();
+        assertThat(twoFactor.useRecoveryCode(now, two)).isFalse();
+        assertThat(twoFactor.useRecoveryCode(now, setup.recoveryCodes().get(2))).isTrue();
+    }
+
+    private TwoFactorUiController instance(GuestRateLimitStore store) {
+        StaticListableBeanFactory beans = new StaticListableBeanFactory(Map.of("store", store));
+        return new TwoFactorUiController(renderer, inertia, twoFactor, authorization, routes,
+                beans.getBeanProvider(GuestRateLimitStore.class));
+    }
+
+    private ResponseEntity<Void> disable(TwoFactorUiController instance, AgentProfile who, String json) {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        request.setContent(json.getBytes(StandardCharsets.UTF_8));
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+        try {
+            return instance.disable(request,
+                    UsernamePasswordAuthenticationToken.authenticated(who.getEmail(), null, List.of()));
+        } finally {
+            RequestContextHolder.resetRequestAttributes();
+        }
+    }
+
+    @Test
+    void instancesShareTheAttemptLimitThroughTheHostsStore() {
+        AgentProfile agent = staff(agents, "agent", false, null);
+        String recovery = enrolWithRecoveryCode(agent);
+        GuestRateLimitStore store = new InMemoryGuestRateLimitStore();
+        List<TwoFactorUiController> instances = List.of(instance(store), instance(store));
+        for (int i = 0; i < 5; i++) {
+            TwoFactorUiController next = instances.get(i % 2);
+            assertThatThrownBy(() -> disable(next, agent, "{\"code\":\"abcdef\"}"))
+                    .isInstanceOf(ValidationFailedException.class);
+        }
+        for (TwoFactorUiController each : instances) {
+            ResponseEntity<Void> refused = disable(each, agent, "{\"recovery_code\":\"" + recovery + "\"}");
+            assertThat(refused.getStatusCode().value()).isEqualTo(429);
+            assertThat(Long.parseLong(refused.getHeaders().getFirst("Retry-After"))).isBetween(1L, 60L);
+        }
+        assertThat(enrolments.findByAgentId(agent.getId())).isPresent();
+    }
+
+    @Test
+    void noCodeIsCheckedWhileTheAttemptStoreFails() {
+        AgentProfile agent = staff(agents, "agent", false, null);
+        String recovery = enrolWithRecoveryCode(agent);
+        TwoFactorUiController failing = instance((key, window) -> {
+            throw new IllegalStateException("store unavailable");
+        });
+        assertThatThrownBy(() -> disable(failing, agent, "{\"recovery_code\":\"" + recovery + "\"}"))
+                .hasMessage("store unavailable");
+        assertThat(enrolments.findByAgentId(agent.getId())).isPresent();
+    }
+
+    @Test
+    void theGateReadsInATransactionThatIsNotReadOnly() {
+        AgentProfile agent = staff(agents, "agent", false, null);
+        enrol(agent);
+        List<Boolean> writable = new ArrayList<>();
+        AgentProfileRepository recording = (AgentProfileRepository) java.lang.reflect.Proxy.newProxyInstance(
+                getClass().getClassLoader(), new Class<?>[] {AgentProfileRepository.class}, (proxy, method, args) -> {
+                    writable.add(TransactionSynchronizationManager.isActualTransactionActive()
+                            && !TransactionSynchronizationManager.isCurrentTransactionReadOnly());
+                    return method.invoke(agents, args);
+                });
+        Object target = AopTestUtils.getTargetObject(twoFactor);
+        ReflectionTestUtils.setField(target, "agents", recording);
+        try {
+            assertThat(twoFactor.confirmedFor(agent.getEmail())).isTrue();
+        } finally {
+            ReflectionTestUtils.setField(target, "agents", agents);
+        }
+        assertThat(writable).containsExactly(true);
     }
 
     @Test

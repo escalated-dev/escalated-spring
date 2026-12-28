@@ -22,6 +22,10 @@ public interface TwoFactorRepository extends JpaRepository<TwoFactor, Long> {
             + " AND (t.lastUsedStep IS NULL OR t.lastUsedStep < :step)")
     int consumeStep(@Param("id") Long id, @Param("step") Long step);
 
+    /** The recovery codes stored now, with the row locked until the transaction ends. */
+    @Query(value = "SELECT recovery_codes FROM escalated_two_factors WHERE id = :id FOR UPDATE", nativeQuery = true)
+    Optional<String> lockRecoveryCodes(@Param("id") Long id);
+
     /**
      * Replaces the recovery codes, only while they are still the ones {@code read}: 1 when they
      * were, 0 when another request changed them or removed the enrolment.

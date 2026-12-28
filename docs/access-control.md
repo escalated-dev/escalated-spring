@@ -125,7 +125,9 @@ login and then pass a TOTP challenge before any admin or agent page.
   posts `code` or `recovery_code` back to the same path. Success changes the
   session ID, marks the session for that user and returns to the page they
   asked for. Failures are errors on the field sent; the challenge and
-  `disable` share 5 attempts per user per minute, then 429. JSON clients get
+  `disable` share 5 attempts per user per minute, then 429. They are counted in
+  the host's `GuestRateLimitStore` bean when there is one, otherwise per
+  application instance. JSON clients get
   `403 {"two_factor_required": true}`.
   API token requests are not challenged.
 - **Every new login is challenged.** An interactive sign-in
