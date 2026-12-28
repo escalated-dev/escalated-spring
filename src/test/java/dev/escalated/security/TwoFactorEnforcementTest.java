@@ -3,6 +3,7 @@ package dev.escalated.security;
 import static dev.escalated.security.AccessTestSupport.staff;
 import static dev.escalated.security.AccessTestSupport.xsrf;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -24,6 +25,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -101,6 +104,31 @@ class TwoFactorEnforcementTest {
                 .with(xsrf()).header("X-Inertia", "true")
                 .header("Referer", "http://localhost/escalated/two-factor/challenge")
                 .contentType(MediaType.APPLICATION_JSON).content(json));
+    }
+
+    private ResultActions disable(MockHttpSession session, AgentProfile who, String json) throws Exception {
+        return mvc.perform(post("/escalated/admin/settings/two-factor/disable").session(session)
+                .with(user(who.getEmail())).with(xsrf()).header("X-Inertia", "true")
+                .header("Referer", "http://localhost/escalated/admin/settings/two-factor")
+                .contentType(MediaType.APPLICATION_JSON).content(json));
+    }
+
+    /** A session that has passed the challenge, without using a code or an attempt. */
+    private MockHttpSession passed(AgentProfile who) {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        MockHttpSession session = new MockHttpSession();
+        request.setSession(session);
+        TwoFactorSession.markPassed(request, who.getEmail());
+        return session;
+    }
+
+    /** A confirmed enrolment for {@code who}; returns one of its recovery codes. */
+    private String enrolWithRecoveryCode(AgentProfile who) {
+        TwoFactorService.Setup setup = twoFactor.setup(who);
+        Matcher secret = SECRET.matcher(setup.qrUri());
+        assertThat(secret.find()).isTrue();
+        assertThat(twoFactor.confirm(who.getId(), twoFactor.codeAt(secret.group(1), Instant.now()))).isPresent();
+        return setup.recoveryCodes().get(0);
     }
 
     private JsonNode page(MockHttpSession session, AgentProfile who, String path) throws Exception {
@@ -251,8 +279,99 @@ class TwoFactorEnforcementTest {
         assertThat(confirmed.get("props").get("flash").get("two_factor_confirmed").get("recovery_codes").size())
                 .isEqualTo(8);
 
-        mvc.perform(post("/escalated/admin/settings/two-factor/disable").session(session).with(user(agent.getEmail()))
-                .with(xsrf()).header("X-Inertia", "true")).andExpect(status().isSeeOther());
+        disable(session, agent, "{\"code\":\"" + nextCode(secret.group(1)) + "\"}").andExpect(status().isSeeOther());
+        assertThat(enrolments.findByAgentId(agent.getId())).isEmpty();
+    }
+
+    @Test
+    void thePageSaysThatDisablingNeedsACode() throws Exception {
+        AgentProfile agent = staff(agents, "agent", false, null);
+        enrol(agent);
+        JsonNode props = page(passed(agent), agent, "/escalated/admin/settings/two-factor").get("props");
+        assertThat(props.get("enabled").asBoolean()).isTrue();
+        assertThat(props.get("disable_requires_code").asBoolean()).isTrue();
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', quoteCharacter = '`', value = {
+        "{}|code",
+        "{\"code\":\" \"}|code",
+        "{\"code\":\"abcdef\"}|code",
+        "{\"recovery_code\":\"AAAA1111-BBBB2222\"}|recovery_code",
+        "{\"code\":[\"1\"]}|code",
+        "{\"code\":123456}|code",
+        "{\"recovery_code\":{\"a\":1}}|recovery_code",
+    })
+    void disablingIsRefusedWithoutAValidCode(String body, String field) throws Exception {
+        AgentProfile agent = staff(agents, "agent", false, null);
+        enrol(agent);
+        String recoveryCodes = enrolments.findByAgentId(agent.getId()).orElseThrow().getRecoveryCodes();
+        MockHttpSession session = passed(agent);
+
+        disable(session, agent, body).andExpect(status().isSeeOther());
+
+        JsonNode props = page(session, agent, "/escalated/admin/settings/two-factor").get("props");
+        assertThat(props.get("errors").size()).isEqualTo(1);
+        assertThat(props.get("errors").has(field)).isTrue();
+        assertThat(props.get("enabled").asBoolean()).isTrue();
+        assertThat(enrolments.findByAgentId(agent.getId()).orElseThrow().getRecoveryCodes()).isEqualTo(recoveryCodes);
+    }
+
+    @Test
+    void aRecoveryCodeDisables() throws Exception {
+        AgentProfile agent = staff(agents, "agent", false, null);
+        String recovery = enrolWithRecoveryCode(agent);
+        disable(passed(agent), agent, "{\"recovery_code\":\"" + recovery + "\"}").andExpect(status().isSeeOther());
+        assertThat(enrolments.findByAgentId(agent.getId())).isEmpty();
+    }
+
+    @Test
+    void aUsedCodeDoesNotDisable() throws Exception {
+        AgentProfile agent = staff(agents, "agent", false, null);
+        String code = nextCode(enrol(agent));
+        MockHttpSession session = new MockHttpSession();
+        verify(session, agent, "{\"code\":\"" + code + "\"}").andExpect(status().isSeeOther());
+
+        disable(session, agent, "{\"code\":\"" + code + "\"}").andExpect(status().isSeeOther());
+
+        assertThat(page(session, agent, "/escalated/admin/settings/two-factor").get("props").get("errors")
+                .get("code").asText()).isEqualTo("That code is not valid.");
+        assertThat(enrolments.findByAgentId(agent.getId())).isPresent();
+    }
+
+    @Test
+    void aCodeIsNotUsedUpWhenTheRemovalFails() {
+        AgentProfile agent = staff(agents, "agent", false, null);
+        String recovery = enrolWithRecoveryCode(agent);
+        assertThatThrownBy(() -> twoFactor.disableOwn(agent.getId(), enrolment -> {
+            assertThat(twoFactor.useRecoveryCode(enrolment, recovery)).isTrue();
+            throw new IllegalStateException("stopped");
+        })).isInstanceOf(IllegalStateException.class);
+        assertThat(twoFactor.useRecoveryCode(enrolments.findByAgentId(agent.getId()).orElseThrow(), recovery)).isTrue();
+    }
+
+    @Test
+    void disablingSharesTheAttemptLimitOfTheChallenge() throws Exception {
+        AgentProfile agent = staff(agents, "agent", false, null);
+        String recovery = enrolWithRecoveryCode(agent);
+        MockHttpSession session = passed(agent);
+        for (int i = 0; i < 3; i++) {
+            disable(session, agent, "{\"code\":\"abcdef\"}").andExpect(status().isSeeOther());
+        }
+        for (int i = 0; i < 2; i++) {
+            verify(new MockHttpSession(), agent, "{\"code\":\"abcdef\"}").andExpect(status().isSeeOther());
+        }
+        String valid = "{\"recovery_code\":\"" + recovery + "\"}";
+        disable(session, agent, valid).andExpect(status().isTooManyRequests());
+        verify(session, agent, valid).andExpect(status().isTooManyRequests());
+        assertThat(enrolments.findByAgentId(agent.getId())).isPresent();
+    }
+
+    @Test
+    void anUnfinishedSetupIsRemovedWithoutACode() throws Exception {
+        AgentProfile agent = staff(agents, "agent", false, null);
+        twoFactor.setup(agent);
+        disable(new MockHttpSession(), agent, "{}").andExpect(status().isSeeOther());
         assertThat(enrolments.findByAgentId(agent.getId())).isEmpty();
     }
 

@@ -1,8 +1,10 @@
 package dev.escalated.repositories;
 
 import dev.escalated.models.TwoFactor;
+import jakarta.persistence.LockModeType;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -12,6 +14,10 @@ import org.springframework.stereotype.Repository;
 public interface TwoFactorRepository extends JpaRepository<TwoFactor, Long> {
 
     Optional<TwoFactor> findByAgentId(Long agentId);
+
+    /** Row lock until the transaction ends. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    Optional<TwoFactor> findForUpdateByAgentId(Long agentId);
 
     /**
      * Records {@code step} as the last accepted time step, only when it is later than the one

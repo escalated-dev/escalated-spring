@@ -34,11 +34,13 @@ import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
  *
  * <ul>
  *   <li>{@code GET /escalated/admin/settings/two-factor} renders {@code Admin/Settings/TwoFactor}
- *       ({@code enabled}, {@code pending}, {@code required}) for every staff user, not only admins;
- *       {@code setup}, {@code confirm} and {@code disable} posts manage the user's own enrolment.
+ *       ({@code enabled}, {@code pending}, {@code required}, {@code disable_requires_code}) for
+ *       every staff user, not only admins; {@code setup}, {@code confirm} and {@code disable} posts
+ *       manage the user's own enrolment. Disabling a confirmed one takes {@code code} or
+ *       {@code recovery_code}.
  *   <li>{@code GET /escalated/two-factor/challenge} renders {@code Auth/TwoFactorChallenge}
  *       ({@code action}, {@code error}); posting {@code code} or {@code recovery_code} to the same
- *       path passes it, 5 attempts per user per minute.
+ *       path passes it, 5 attempts per user per minute, shared with {@code disable}.
  * </ul>
  *
  * <p>Every route answers 404 while {@code ESCALATED_TWO_FACTOR} is off ({@code EnsureAccessFeaturesFilter}).
@@ -77,6 +79,7 @@ public class TwoFactorUiController {
         props.put("enabled", enrolment.map(TwoFactor::isConfirmed).orElse(false));
         props.put("pending", enrolment.map(e -> !e.isConfirmed()).orElse(false));
         props.put("required", twoFactor.required());
+        props.put("disable_requires_code", true);
         return renderer.render("Escalated/Admin/Settings/TwoFactor", props);
     }
 
@@ -133,8 +136,14 @@ public class TwoFactorUiController {
     }
 
     @PostMapping("/admin/settings/two-factor/disable")
-    public ResponseEntity<Void> disable(Authentication user) {
-        profile(user).ifPresent(profile -> twoFactor.disable(profile.getId()));
+    public ResponseEntity<Void> disable(HttpServletRequest request, Authentication user) {
+        AgentProfile profile = profile(user).orElse(null);
+        if (profile != null) {
+            if (!allowAttempt(user.getName())) {
+                return tooManyAttempts();
+            }
+            twoFactor.disableOwn(profile.getId(), enrolment -> requireCode(request, user, enrolment));
+        }
         inertia.flash("success", "Two-factor authentication disabled.");
         return back();
     }
@@ -156,16 +165,28 @@ public class TwoFactorUiController {
     @PostMapping("/two-factor/challenge")
     public ResponseEntity<Void> verify(HttpServletRequest request, Authentication user) {
         if (!allowAttempt(user.getName())) {
-            return ResponseEntity.status(429).header("Retry-After", "60").build();
+            return tooManyAttempts();
         }
         Optional<TwoFactor> enrolment = twoFactor.profile(user.getName())
                 .flatMap(profile -> twoFactor.confirmedFor(profile.getId()));
         if (enrolment.isEmpty()) {
             return inertia.redirect(intended(request, user));
         }
+        requireCode(request, user, enrolment.get());
+        TwoFactorSession.markPassed(request, user.getName());
+        return inertia.redirect(intended(request, user));
+    }
+
+    /** Uses up the {@code code} or {@code recovery_code} sent, or refuses it with a field error. */
+    private void requireCode(HttpServletRequest request, Authentication user, TwoFactor enrolment) {
         UiInput input = UiInput.of(request);
         String code = input.string("code");
         String recovery = input.string("recovery_code");
+        for (String field : List.of("code", "recovery_code")) {
+            if (input.raw(field) != null && !(input.raw(field) instanceof String)) {
+                throw UiInput.invalid(field, "The " + field.replace('_', ' ') + " field must be a string.");
+            }
+        }
         if (code == null && recovery == null) {
             throw UiInput.invalid("code", "The code field is required when recovery code is not present.");
         }
@@ -174,16 +195,18 @@ public class TwoFactorUiController {
             throw UiInput.invalid(usingRecovery ? "recovery_code" : "code", "The value is too long.");
         }
         boolean passed = usingRecovery
-                ? twoFactor.useRecoveryCode(enrolment.get(), recovery)
-                : twoFactor.verifyAndConsume(enrolment.get(), code);
+                ? twoFactor.useRecoveryCode(enrolment, recovery)
+                : twoFactor.verifyAndConsume(enrolment, code);
         if (!passed) {
-            log.info("Escalated: two-factor challenge failed for {} from {}", user.getName(), request.getRemoteAddr());
+            log.info("Escalated: two-factor code refused for {} from {}", user.getName(), request.getRemoteAddr());
             throw usingRecovery
                     ? UiInput.invalid("recovery_code", "That recovery code is not valid.")
                     : UiInput.invalid("code", "That code is not valid.");
         }
-        TwoFactorSession.markPassed(request, user.getName());
-        return inertia.redirect(intended(request, user));
+    }
+
+    private static ResponseEntity<Void> tooManyAttempts() {
+        return ResponseEntity.status(429).header("Retry-After", "60").build();
     }
 
     private boolean allowAttempt(String user) {

@@ -17,6 +17,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A workflow deleted after a run read the workflow list, but before the run reached it, no longer makes that run fail on the log's foreign key and roll back what the event's other workflows did. The run reads each workflow again under a share lock before acting on it and skips one that is gone.
 - Staff API `POST /tickets/{reference}/macro` now answers `Macro "<name>" applied.` as staff API contract v1 says. An unknown macro, or one that is neither shared nor yours, is 404 instead of 422. A missing or non-integer `macro_id` is still 422.
 
+### Security
+
+- Turning two-factor off needs an authenticator or recovery code. It shares the challenge's limit of 5 attempts per user per minute. An unfinished setup is still removed without a code.
+
+### Upgrading
+
+- Update the published `@escalated-dev/escalated` UI assets together with this version. Older ones do not ask for the code that turning two-factor off now needs.
+
 ### Documentation
 
 - The quick start and getting started guide build the tagged release (`v0.2.17`) instead of the default branch, so the local build matches the dependency version. The library is not on Maven Central.

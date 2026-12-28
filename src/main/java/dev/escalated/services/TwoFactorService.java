@@ -22,6 +22,7 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.function.Consumer;
 import javax.crypto.spec.SecretKeySpec;
 import org.apache.commons.codec.binary.Base32;
 import org.springframework.core.env.Environment;
@@ -153,7 +154,23 @@ public class TwoFactorService {
         return Optional.of(recoveryCodesOf(enrolment));
     }
 
-    /** Removes {@code agentId}'s enrolment, pending or confirmed. */
+    /**
+     * Removes {@code agentId}'s own enrolment. For a confirmed one {@code check} must first use up a
+     * code, by throwing unless it is valid. Both happen in one transaction, so a code is not used up
+     * when the removal fails.
+     */
+    @Transactional(transactionManager = EscalatedTransactionManagers.ESCALATED)
+    public void disableOwn(Long agentId, Consumer<TwoFactor> check) {
+        // Locked: an unfinished setup may be confirmed at this moment.
+        enrolments.findForUpdateByAgentId(agentId).ifPresent(enrolment -> {
+            if (enrolment.isConfirmed()) {
+                check.accept(enrolment);
+            }
+            enrolments.delete(enrolment);
+        });
+    }
+
+    /** Removes {@code agentId}'s enrolment, pending or confirmed, without a code. */
     @Transactional(transactionManager = EscalatedTransactionManagers.ESCALATED)
     public void disable(Long agentId) {
         enrolments.findByAgentId(agentId).ifPresent(enrolments::delete);
