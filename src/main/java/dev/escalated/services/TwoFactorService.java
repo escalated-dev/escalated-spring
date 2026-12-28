@@ -258,7 +258,7 @@ public class TwoFactorService {
             }
             if (java.security.MessageDigest.isEqual(expected.getBytes(StandardCharsets.US_ASCII),
                     digits.getBytes(StandardCharsets.US_ASCII))) {
-                if (enrolments.consumeStep(enrolment.getId(), step) == 1) {
+                if (enrolments.consumeStep(enrolment.getId(), step, Instant.now()) == 1) {
                     enrolment.setLastUsedStep(step);
                     return true;
                 }
@@ -276,10 +276,14 @@ public class TwoFactorService {
             return false;
         }
         // Locked and read from the row: another request may use a different code, or the same one, now.
-        String read = enrolments.lockRecoveryCodes(enrolment.getId()).orElse(null);
+        TwoFactor row = locked(enrolment.getAgentId())
+                .filter(stored -> stored.getId().equals(enrolment.getId())).orElse(null);
+        if (row == null) {
+            return false;
+        }
         List<String> codes;
         try {
-            codes = new ArrayList<>(recoveryCodesOf(read));
+            codes = new ArrayList<>(recoveryCodesOf(row.getRecoveryCodes()));
         } catch (RuntimeException unreadable) {
             return false;
         }
@@ -288,9 +292,8 @@ public class TwoFactorService {
                     wanted.getBytes(StandardCharsets.UTF_8))) {
                 codes.remove(candidate);
                 String next = encryptor().encrypt(json(codes));
-                if (enrolments.replaceRecoveryCodes(enrolment.getId(), read, next) != 1) {
-                    return false;
-                }
+                row.setRecoveryCodes(next);
+                enrolments.save(row);
                 enrolment.setRecoveryCodes(next);
                 return true;
             }

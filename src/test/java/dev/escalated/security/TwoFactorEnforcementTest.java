@@ -558,6 +558,24 @@ class TwoFactorEnforcementTest {
         assertThat(twoFactor.useRecoveryCode(now, setup.recoveryCodes().get(2))).isTrue();
     }
 
+    @Test
+    void usingACodeUpdatesTheTimestamp() {
+        AgentProfile agent = staff(agents, "agent", false, null);
+        TwoFactorService.Setup setup = twoFactor.setup(agent);
+        Matcher secret = SECRET.matcher(setup.qrUri());
+        assertThat(secret.find()).isTrue();
+        assertThat(twoFactor.confirm(agent.getId(), twoFactor.codeAt(secret.group(1), Instant.now()))).isPresent();
+
+        TwoFactor read = enrolments.findByAgentId(agent.getId()).orElseThrow();
+        assertThat(twoFactor.useRecoveryCode(read, setup.recoveryCodes().get(0))).isTrue();
+        TwoFactor recovered = enrolments.findByAgentId(agent.getId()).orElseThrow();
+        assertThat(recovered.getUpdatedAt()).isAfter(read.getUpdatedAt());
+
+        assertThat(twoFactor.verifyAndConsume(recovered, nextCode(secret.group(1)))).isTrue();
+        assertThat(enrolments.findByAgentId(agent.getId()).orElseThrow().getUpdatedAt())
+                .isAfter(recovered.getUpdatedAt());
+    }
+
     private TwoFactorUiController instance(GuestRateLimitStore store) {
         StaticListableBeanFactory beans = new StaticListableBeanFactory(Map.of("store", store));
         return new TwoFactorUiController(renderer, inertia, twoFactor, authorization, routes,

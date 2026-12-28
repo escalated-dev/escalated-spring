@@ -1,6 +1,7 @@
 package dev.escalated.repositories;
 
 import dev.escalated.models.TwoFactor;
+import java.time.Instant;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
@@ -18,19 +19,7 @@ public interface TwoFactorRepository extends JpaRepository<TwoFactor, Long> {
      * recorded: 1 when it was, 0 when a concurrent request got there first.
      */
     @Modifying
-    @Query("UPDATE TwoFactor t SET t.lastUsedStep = :step WHERE t.id = :id"
+    @Query("UPDATE TwoFactor t SET t.lastUsedStep = :step, t.updatedAt = :now WHERE t.id = :id"
             + " AND (t.lastUsedStep IS NULL OR t.lastUsedStep < :step)")
-    int consumeStep(@Param("id") Long id, @Param("step") Long step);
-
-    /** The recovery codes stored now, with the row locked until the transaction ends. */
-    @Query(value = "SELECT recovery_codes FROM escalated_two_factors WHERE id = :id FOR UPDATE", nativeQuery = true)
-    Optional<String> lockRecoveryCodes(@Param("id") Long id);
-
-    /**
-     * Replaces the recovery codes, only while they are still the ones {@code read}: 1 when they
-     * were, 0 when another request changed them or removed the enrolment.
-     */
-    @Modifying
-    @Query("UPDATE TwoFactor t SET t.recoveryCodes = :next WHERE t.id = :id AND t.recoveryCodes = :read")
-    int replaceRecoveryCodes(@Param("id") Long id, @Param("read") String read, @Param("next") String next);
+    int consumeStep(@Param("id") Long id, @Param("step") Long step, @Param("now") Instant now);
 }
