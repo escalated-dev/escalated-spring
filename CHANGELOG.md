@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- The chat widget keeps only known-safe HTML elements and attributes in replies and knowledge base articles. The bundle is built from `@escalated-dev/escalated` 0.12.16.
+
 ### Fixed
 
 - Save the attachments of SES mail, including mail stored in S3, on the ticket or reply through the host's `AttachmentStorage` bean, under the upload rules imports use. See [SES attachments](docs/inbound-email.md#ses-attachments).
