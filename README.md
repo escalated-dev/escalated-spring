@@ -155,7 +155,7 @@
 
 ## Quick start
 
-The shared agent and admin pages require `@escalated-dev/escalated` 0.12.14 or later.
+The shared agent and admin pages require `@escalated-dev/escalated` 0.12.16 or later.
 
 The library is not on Maven Central. Build the tagged GitHub release into your local Maven repository (`gradlew.bat` on Windows; every machine that builds the app, including CI, needs this step):
 
