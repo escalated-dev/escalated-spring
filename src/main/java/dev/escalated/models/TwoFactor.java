@@ -9,10 +9,12 @@ import java.time.Instant;
 /**
  * A staff user's TOTP enrolment (ADR 2026-10-29-configurable-access-features): pending until a code
  * confirms it. The secret and the recovery codes are stored encrypted and never serialised.
+ *
+ * <p>Saving an existing enrolment never writes the secret, the recovery codes, the confirmation or the
+ * last used step, so an instance read earlier cannot put old ones back. {@code TwoFactorRepository}
+ * has the queries that write them.
  */
 @Entity
-// Writes only what changed, so a managed copy read earlier does not put the rest back.
-@org.hibernate.annotations.DynamicUpdate
 @Table(name = "escalated_two_factors")
 public class TwoFactor extends BaseEntity {
 
@@ -21,19 +23,15 @@ public class TwoFactor extends BaseEntity {
     private Long agentId;
 
     @JsonIgnore
-    @Column(name = "secret", nullable = false, columnDefinition = "TEXT")
+    @Column(name = "secret", nullable = false, columnDefinition = "TEXT", updatable = false)
     private String secret;
 
-    /**
-     * The unused recovery codes, a JSON array, encrypted. Like the last used step, saving an existing
-     * enrolment never writes them, so an instance read earlier cannot put used codes back:
-     * {@code TwoFactorRepository} has the queries that do.
-     */
+    /** The unused recovery codes, a JSON array, encrypted. */
     @JsonIgnore
     @Column(name = "recovery_codes", columnDefinition = "TEXT", updatable = false)
     private String recoveryCodes;
 
-    @Column(name = "confirmed_at")
+    @Column(name = "confirmed_at", updatable = false)
     private Instant confirmedAt;
 
     /** The time step of the last code accepted: that step and earlier ones are refused. */

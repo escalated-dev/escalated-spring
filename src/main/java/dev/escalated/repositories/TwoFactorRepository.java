@@ -30,12 +30,23 @@ public interface TwoFactorRepository extends JpaRepository<TwoFactor, Long> {
             + " AND (t.lastUsedStep IS NULL OR t.lastUsedStep < :step)")
     int consumeStep(@Param("id") Long id, @Param("step") Long step, @Param("now") Instant now);
 
-    /** Writes the recovery codes and the last accepted time step, which saving an enrolment does not. */
+    /** Replaces the recovery codes. */
     @Modifying
-    @Query("UPDATE TwoFactor t SET t.recoveryCodes = :codes, t.lastUsedStep = :step, t.updatedAt = :now"
-            + " WHERE t.id = :id")
-    int writeCodes(@Param("id") Long id, @Param("codes") String codes, @Param("step") Long step,
-                   @Param("now") Instant now);
+    @Query("UPDATE TwoFactor t SET t.recoveryCodes = :codes, t.updatedAt = :now WHERE t.id = :id")
+    int writeRecoveryCodes(@Param("id") Long id, @Param("codes") String codes, @Param("now") Instant now);
+
+    /** Makes it a new pending enrolment, with no code used yet. */
+    @Modifying
+    @Query("UPDATE TwoFactor t SET t.secret = :secret, t.recoveryCodes = :codes, t.confirmedAt = NULL,"
+            + " t.lastUsedStep = NULL, t.updatedAt = :now WHERE t.id = :id")
+    int restart(@Param("id") Long id, @Param("secret") String secret, @Param("codes") String codes,
+                @Param("now") Instant now);
+
+    /** Confirms a pending enrolment: 1, or 0 when there is none. */
+    @Modifying
+    @Query("UPDATE TwoFactor t SET t.confirmedAt = :now, t.updatedAt = :now"
+            + " WHERE t.id = :id AND t.confirmedAt IS NULL")
+    int confirm(@Param("id") Long id, @Param("now") Instant now);
 
     /** Like {@code consumeStep} with a time, at this moment. */
     default int consumeStep(Long id, Long step) {

@@ -782,6 +782,31 @@ class TwoFactorEnforcementTest {
     }
 
     @Test
+    void savingAnInstanceReadBeforeDoesNotUndoANewSetupOrAConfirmation() {
+        AgentProfile agent = staff(agents, "agent", false, null);
+        twoFactor.setup(agent);
+        TwoFactor replaced = enrolments.findByAgentId(agent.getId()).orElseThrow();
+        TwoFactorService.Setup setup = twoFactor.setup(agent);
+        enrolments.save(replaced);
+        Matcher secret = SECRET.matcher(setup.qrUri());
+        assertThat(secret.find()).isTrue();
+        TwoFactor pending = enrolments.findByAgentId(agent.getId()).orElseThrow();
+        assertThat(twoFactor.secretOf(pending)).isEqualTo(secret.group(1));
+
+        assertThat(twoFactor.confirm(agent.getId(), twoFactor.codeAt(secret.group(1), Instant.now())))
+                .contains(setup.recoveryCodes());
+        enrolments.save(pending);
+        assertThat(twoFactor.confirmedFor(agent.getId())).isPresent();
+
+        // An earlier confirmation does not count for a pending one either.
+        TwoFactor confirmed = enrolments.findByAgentId(agent.getId()).orElseThrow();
+        new JdbcTemplate(dataSource).update(
+                "UPDATE escalated_two_factors SET confirmed_at = NULL WHERE agent_id = ?", agent.getId());
+        enrolments.save(confirmed);
+        assertThat(twoFactor.confirmedFor(agent.getId())).isEmpty();
+    }
+
+    @Test
     void aNewSetupReplacesTheCodesAndTheLastStep() {
         AgentProfile agent = staff(agents, "agent", false, null);
         twoFactor.setup(agent);

@@ -182,8 +182,12 @@ public class TwoFactorService {
         enrolment.setConfirmedAt(null);
         enrolment.setLastUsedStep(null);
         try {
-            // A first one is inserted right here, for its generated ID.
-            enrolments.save(enrolment);
+            if (enrolment.getId() == null) {
+                // Inserted right here, for its generated ID.
+                enrolments.save(enrolment);
+            } else {
+                enrolments.restart(enrolment.getId(), enrolment.getSecret(), enrolment.getRecoveryCodes(), Instant.now());
+            }
         } catch (DataIntegrityViolationException refused) {
             if (refused.getCause() instanceof ConstraintViolationException violated
                     && violated.getKind() == ConstraintViolationException.ConstraintKind.UNIQUE) {
@@ -191,8 +195,6 @@ public class TwoFactorService {
             }
             throw refused;
         }
-        // For one that is replaced: saving it leaves these as they were.
-        enrolments.writeCodes(enrolment.getId(), enrolment.getRecoveryCodes(), null, Instant.now());
         return new Setup(qrUri(secret, agent.getEmail()), codes);
     }
 
@@ -208,8 +210,11 @@ public class TwoFactorService {
             return Optional.empty();
         }
         TwoFactor enrolment = pending.get();
-        enrolment.setConfirmedAt(Instant.now());
-        enrolments.save(enrolment);
+        Instant now = Instant.now();
+        if (enrolments.confirm(enrolment.getId(), now) != 1) {
+            return Optional.empty();
+        }
+        enrolment.setConfirmedAt(now);
         return Optional.of(recoveryCodesOf(enrolment.getRecoveryCodes()));
     }
 
@@ -307,9 +312,8 @@ public class TwoFactorService {
                     wanted.getBytes(StandardCharsets.UTF_8))) {
                 codes.remove(candidate);
                 String next = encryptor().encrypt(json(codes));
-                // The row is locked, so its time step is the current one.
                 row.setRecoveryCodes(next);
-                return enrolments.writeCodes(row.getId(), next, row.getLastUsedStep(), Instant.now()) == 1;
+                return enrolments.writeRecoveryCodes(row.getId(), next, Instant.now()) == 1;
             }
         }
         return false;
