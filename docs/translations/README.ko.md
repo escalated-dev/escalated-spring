@@ -155,7 +155,7 @@
 ## 기능 목록
 
 ```bash
-git clone --depth 1 --branch v0.2.17 https://github.com/escalated-dev/escalated-spring.git
+git clone --depth 1 --branch v0.2.18 https://github.com/escalated-dev/escalated-spring.git
 cd escalated-spring
 ./gradlew publishToMavenLocal
 ```
@@ -167,11 +167,11 @@ repositories {
 }
 
 dependencies {
-    implementation("dev.escalated:escalated-spring:0.2.17")
+    implementation("dev.escalated:escalated-spring:0.2.18")
 }
 ```
 
-그런 다음 `mavenLocal()`와 함께 `implementation("dev.escalated:escalated-spring:0.2.17")`를 앱에 추가하고 `escalated.enabled=true`를 설정하세요. Java 17 이상과 Spring Boot 4.2이 필요합니다. 설정, 데이터베이스, 로그인은 [시작 가이드](../getting-started.md)에서 다루며, [Inertia 페이지](../ui.md)는 `escalated.ui.enabled=true`로 공용 화면을 켭니다.
+그런 다음 `mavenLocal()`와 함께 `implementation("dev.escalated:escalated-spring:0.2.18")`를 앱에 추가하고 `escalated.enabled=true`를 설정하세요. Java 17 이상과 Spring Boot 4.2이 필요합니다. 설정, 데이터베이스, 로그인은 [시작 가이드](../getting-started.md)에서 다루며, [Inertia 페이지](../ui.md)는 `escalated.ui.enabled=true`로 공용 화면을 켭니다.
 
 ## 그, 첨부 파일, 활동 타임라인
 

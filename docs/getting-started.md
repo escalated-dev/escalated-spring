@@ -15,7 +15,7 @@ including CI, needs this step. For a later release, change the tag and the
 version below.
 
 ```bash
-git clone --depth 1 --branch v0.2.17 https://github.com/escalated-dev/escalated-spring.git
+git clone --depth 1 --branch v0.2.18 https://github.com/escalated-dev/escalated-spring.git
 cd escalated-spring
 ./gradlew publishToMavenLocal
 ```
@@ -31,7 +31,7 @@ repositories {
 }
 
 dependencies {
-    implementation("dev.escalated:escalated-spring:0.2.17")
+    implementation("dev.escalated:escalated-spring:0.2.18")
 }
 ```
 
@@ -41,7 +41,7 @@ Or `pom.xml`:
 <dependency>
     <groupId>dev.escalated</groupId>
     <artifactId>escalated-spring</artifactId>
-    <version>0.2.17</version>
+    <version>0.2.18</version>
 </dependency>
 ```
 
