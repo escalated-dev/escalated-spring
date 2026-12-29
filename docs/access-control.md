@@ -109,8 +109,9 @@ login and then pass a TOTP challenge before any admin or agent page.
   (`/escalated/admin/settings/two-factor`), open to every staff user, not only
   admins, and needing no permission. `setup` flashes `two_factor_setup`
   (`qr_uri`, `recovery_codes`), `confirm` takes a 6-digit `code` and flashes
-  `two_factor_confirmed`, `disable` removes the enrolment. Enrolments live in
-  `escalated_two_factors` (Flyway `V26`); the secret and the recovery codes are
+  `two_factor_confirmed`, `disable` takes a `code` or `recovery_code` and
+  removes the enrolment. An unfinished setup is removed without one. Enrolments
+  live in `escalated_two_factors` (Flyway `V26`); the secret and the recovery codes are
   encrypted with Spring Security's AES-GCM `Encryptors.delux` under the key
   and never sent in props. Keep the key stable: with another key, existing
   enrolments cannot be read and their challenges fail.
@@ -123,8 +124,12 @@ login and then pass a TOTP challenge before any admin or agent page.
   `GET /escalated/two-factor/challenge` (`Auth/TwoFactorChallenge`), which
   posts `code` or `recovery_code` back to the same path. Success changes the
   session ID, marks the session for that user and returns to the page they
-  asked for. Failures are errors on the field sent; 5 attempts per user per
-  minute, then 429. JSON clients get `403 {"two_factor_required": true}`.
+  asked for. Failures are errors on the field sent; the challenge and
+  `disable` share 5 attempts per user per minute, then 429. Each
+  application instance allows 5 in any 60 seconds. A host's
+  `GuestRateLimitStore` bean, when there is one, also limits all instances
+  together to 5 in its one-minute window. JSON clients get
+  `403 {"two_factor_required": true}`.
   API token requests are not challenged.
 - **Every new login is challenged.** An interactive sign-in
   (`InteractiveAuthenticationSuccessEvent`: form login, remember-me, OAuth 2
@@ -137,7 +142,8 @@ login and then pass a TOTP challenge before any admin or agent page.
   two-factor page posts only that key to Admin > Settings; the setting wins
   when present). Staff without an enrolment are then sent to enrol and reach
   nothing else. Shared as `escalated.two_factor_required`.
-- **Lost device.** `TwoFactorService.reset(email)` removes a user's enrolment.
+- **Lost device.** `TwoFactorService.reset(email)` removes a user's enrolment
+  without a code.
 
 With the switch off nobody is challenged, the enrolment and challenge routes
 answer 404, and stored enrolments are kept.

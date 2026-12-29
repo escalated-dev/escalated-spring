@@ -21,6 +21,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A workflow deleted after a run read the workflow list, but before the run reached it, no longer makes that run fail on the log's foreign key and roll back what the event's other workflows did. The run reads each workflow again under a share lock before acting on it and skips one that is gone.
 - Staff API `POST /tickets/{reference}/macro` now answers `Macro "<name>" applied.` as staff API contract v1 says. An unknown macro, or one that is neither shared nor yours, is 404 instead of 422. A missing or non-integer `macro_id` is still 422.
 
+### Security
+
+- Turning two-factor off needs an authenticator or recovery code. It shares the challenge's limit of 5 attempts per user per minute. An unfinished setup is still removed without a code.
+- A recovery code can be used only once, also by two sign-ins at the same moment.
+- Two-factor attempts are also counted in the host's `GuestRateLimitStore` bean when there is one, so several instances share the limit.
+- Two-factor enrolments are no longer read in read-only transactions, which a host may send to a replica.
+- Starting a two-factor setup no longer replaces an enrolment confirmed at the same moment, and a code for a setup that was just replaced no longer confirms the new one. Of two setups started at the same moment, one is kept and the other is asked to try again.
+- When the database cannot lock a two-factor enrolment in time, the user is asked to try again instead of getting a server error.
+
+### Upgrading
+
+- Update the published `@escalated-dev/escalated` UI assets together with this version. Older ones do not ask for the code that turning two-factor off now needs.
+- Nothing changes for beans that Spring creates. Code that calls the two-factor classes itself: the `TwoFactorService` constructor takes the `escalatedEntityManagerFactory` last, the `TwoFactorUiController` constructor an `ObjectProvider<GuestRateLimitStore>` last, and `TwoFactorUiController.disable` the request first.
+- `TwoFactorService.setup` throws `AlreadyEnabledException` while a confirmed enrolment exists, and `ConcurrencyFailureException` when another setup was started at the same moment. A lock that is not granted in time is a `ConcurrencyFailureException` too, here and in the other methods that change an enrolment. `verifyAndConsume` no longer sets the time step on the `TwoFactor` passed in. Saving an existing `TwoFactor` no longer writes `secret`, `recoveryCodes`, `confirmedAt` and `lastUsedStep`, so an instance read earlier cannot put old ones back; the queries of `TwoFactorRepository` write them (`restart`, `confirm`, `writeRecoveryCodes`, `consumeStep`). `disable` and `reset` still need no code.
+
 ### Documentation
 
 - The quick start and getting started guide build the tagged release (`v0.2.17`) instead of the default branch, so the local build matches the dependency version. The library is not on Maven Central.
