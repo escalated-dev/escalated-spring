@@ -91,16 +91,13 @@ public class NewsletterDispatcher {
         }
 
         Instant claimedAt = Instant.now();
-        for (NewsletterDelivery delivery : pending) {
-            delivery.setStatus("queued");
-            delivery.setClaimedAt(claimedAt);
-        }
-        deliveries.saveAll(pending);
-        incrementSentThisMinute(pending.size());
+        // Another instance may have read the same rows: send only what this run claims.
+        List<Long> claimed = pending.stream().map(NewsletterDelivery::getId)
+                .filter(id -> deliveries.claimPending(id, claimedAt) == 1)
+                .toList();
+        incrementSentThisMinute(claimed.size());
 
-        for (NewsletterDelivery delivery : pending) {
-            dispatchOne(delivery.getId());
-        }
+        claimed.forEach(this::dispatchOne);
 
         finalizeCompletedNewsletters();
         checkAutoPauseAcrossActiveNewsletters();

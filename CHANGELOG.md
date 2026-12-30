@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A SAML sign-in finishes only in the browser that started it.
 - Newsletters that are sending or sent can no longer be changed, and changing a scheduled one needs the `newsletters.send` permission.
 - With roles and permissions on, an API token can only be created for, or given more abilities on, a user whose permissions the signed-in admin also has.
+- A scheduled newsletter that cannot be planned stays scheduled and no longer holds up the others.
 - Newsletter click links are signed and redirect only to links in the newsletter. Links in mail already sent keep working while the newsletter still contains them. Previews and test mails have direct links.
 - With roles and permissions on, running a macro from the ticket pages or the agent API needs the permission of each of its steps. The agent API no longer runs another agent's private macro, or an inactive one.
 - The `ticket-created` and `ticket-reply` mail templates show the message as text instead of HTML.
@@ -20,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - The data retention purge also deletes the files of attachments, unless another attachment uses the same file. A file that could not be deleted is tried again on the next run. The purge logs how many attachments it really deleted.
+- A newsletter that was paused after too many bounces is no longer sent to the rest of its list, and two instances that send at the same moment no longer mail the same recipient twice.
 - When two agents accept the same waiting chat at the same moment, only the first gets it. The other request is answered with 409.
 
 ### Upgrade notes
@@ -27,7 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Staff must open `/escalated/sso/login` on the same host name as the SAML ACS URL (`escalated.sso.base-url`).
 - A custom `AttachmentStorage` must implement the new `delete(path)` for the retention purge to remove its files. Without it the files stay, as before, and the purge logs how many.
 - `SsoService.samlLoginUrl(request)` is deprecated. Code that starts a SAML sign-in with it must call `samlLoginUrl(request, response)`, which also sets the browser's cookie; without the cookie the sign-in is refused.
-- `AttachmentStorage.delete(path)` is called once, when the last attachment with that path is gone. A storage that returns the same path for the same content must not keep its own count per upload.
+- `AttachmentStorage.put` must return a new path for every upload, also for content it already has. Otherwise the purge can delete a file that a new upload is about to use.
 - A new migration (V35) adds an index on `escalated_attachments.file_path`.
 - Set `escalated.guest-access.secret`, if it is not set, so that newsletter link signatures stay valid after a restart and on every instance.
 

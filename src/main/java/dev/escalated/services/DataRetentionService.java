@@ -157,8 +157,9 @@ public class DataRetentionService {
         });
         if (!dryRun) {
             int attachments = deleteAttachments(DETACHED, null);
+            // Without the detached ones: what is left of those failed just now and waits for the next run.
             if (attachmentCutoff[0] != null) {
-                attachments += deleteAttachments("created_at < :cutoff", attachmentCutoff[0]);
+                attachments += deleteAttachments("created_at < :cutoff AND NOT (" + DETACHED + ")", attachmentCutoff[0]);
             }
             return new Report(false, report.closedTickets(), attachments, report.auditLogs(),
                     report.guestVerifications());
@@ -271,17 +272,15 @@ public class DataRetentionService {
      * and then the next run deletes the row, as deleting a missing file succeeds.
      */
     private boolean deleteAttachment(Long id, String path, AttachmentStorage files, int[] left) {
-        // Locked, so that two runs at once cannot each leave a shared file to the other. Compared
-        // here because a database may ignore letter case.
-        Map<Long, String> users = paths(entityManager.createNativeQuery(
-                        "SELECT id, file_path FROM escalated_attachments WHERE file_path = :path ORDER BY id FOR UPDATE")
-                .setParameter("path", path));
-        if (users.remove(id) == null) {
+        if (entityManager.createNativeQuery("DELETE FROM escalated_attachments WHERE id = :id")
+                .setParameter("id", id).executeUpdate() == 0) {
             return false;
         }
-        entityManager.createNativeQuery("DELETE FROM escalated_attachments WHERE id = :id")
-                .setParameter("id", id).executeUpdate();
-        if (!users.containsValue(path) && (files == null || !files.delete(path))) {
+        // Locked, so that two runs at once cannot each leave a shared file to the other.
+        boolean shared = !entityManager.createNativeQuery(
+                        "SELECT id FROM escalated_attachments WHERE file_path = :path LIMIT 1 FOR UPDATE")
+                .setParameter("path", path).getResultList().isEmpty();
+        if (!shared && (files == null || !files.delete(path))) {
             left[0]++;
         }
         return true;

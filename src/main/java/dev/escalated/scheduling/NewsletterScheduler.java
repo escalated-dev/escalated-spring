@@ -50,7 +50,12 @@ public class NewsletterScheduler {
             List<Newsletter> due = newsletters.findByStatusAndScheduledAtLessThanEqual(
                     "scheduled", Instant.now());
             for (Newsletter newsletter : due) {
-                planner.planScheduled(newsletter.getId());
+                try {
+                    planner.planScheduled(newsletter.getId());
+                } catch (RuntimeException ex) {
+                    // It stays scheduled for the next tick, and the others still go out.
+                    log.error("Newsletter {} could not be planned", newsletter.getId(), ex);
+                }
             }
             dispatcher.dispatchBatch();
         } catch (Exception ex) {

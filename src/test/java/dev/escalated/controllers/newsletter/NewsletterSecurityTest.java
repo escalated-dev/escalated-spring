@@ -1,7 +1,9 @@
 package dev.escalated.controllers.newsletter;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -9,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import dev.escalated.config.EscalatedProperties;
+import dev.escalated.config.EscalatedTransactionManagers;
 import dev.escalated.models.AgentProfile;
 import dev.escalated.models.Contact;
 import dev.escalated.models.Role;
@@ -31,19 +34,28 @@ import java.time.Instant;
 import java.util.Base64;
 import java.util.HashSet;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** Which newsletters may still be changed, by whom, and where click links lead. */
 @SpringBootTest(classes = HostApplication.class)
@@ -66,6 +78,7 @@ class NewsletterSecurityTest {
     @Autowired private ContactRepository contacts;
     @Autowired private NewsletterPlanner planner;
     @Autowired private NewsletterRenderer renderer;
+    @Autowired @Qualifier(EscalatedTransactionManagers.ESCALATED) private PlatformTransactionManager transactions;
 
     private NewsletterList list;
     private String unique;
@@ -152,6 +165,30 @@ class NewsletterSecurityTest {
     }
 
     @Test
+    void aDraftThatStartsSendingMeanwhileIsNotDeleted() throws Exception {
+        String manager = admin("newsletters.manage").getEmail();
+        Newsletter draft = newsletter("draft", "Hi");
+        ExecutorService other = Executors.newSingleThreadExecutor();
+        try {
+            Future<Integer> answer = new TransactionTemplate(transactions).execute(status -> {
+                Newsletter locked = newsletters.lockById(draft.getId()).orElseThrow();
+                locked.setStatus("sending");
+                newsletters.saveAndFlush(locked);
+                Future<Integer> deletion = other.submit(() -> mvc.perform(
+                                delete(ADMIN + "/" + draft.getId()).with(user(manager)))
+                        .andReturn().getResponse().getStatus());
+                // Long enough for the request to have read the newsletter.
+                assertThatThrownBy(() -> deletion.get(500, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
+                return deletion;
+            });
+            assertThat(answer.get(10, TimeUnit.SECONDS)).isEqualTo(422);
+        } finally {
+            other.shutdownNow();
+        }
+        assertThat(newsletters.existsById(draft.getId())).isTrue();
+    }
+
+    @Test
     void theSchedulerSkipsANewsletterChangedMeanwhile() {
         Newsletter draft = newsletter("draft", "Hi");
         draft.setScheduledAt(Instant.now().minusSeconds(60));
@@ -165,6 +202,34 @@ class NewsletterSecurityTest {
         newsletters.save(later);
         planner.planScheduled(later.getId());
         assertThat(newsletters.findById(later.getId()).orElseThrow().getStatus()).isEqualTo("sending");
+    }
+
+    @Test
+    void onlyDeliveriesOfANewsletterThatIsSendingAreTakenAndEachOnce() {
+        // Rolled back, so the scheduler never sees them.
+        new TransactionTemplate(transactions).executeWithoutResult(status -> {
+            status.setRollbackOnly();
+            Long sending = pendingDelivery("sending");
+            Long paused = pendingDelivery("paused");
+            assertThat(deliveries.findPendingForDispatch(Instant.now(), PageRequest.of(0, 1000)))
+                    .extracting(NewsletterDelivery::getId).contains(sending).doesNotContain(paused);
+            assertThat(deliveries.claimPending(sending, Instant.now())).isEqualTo(1);
+            assertThat(deliveries.claimPending(sending, Instant.now())).isZero();
+        });
+    }
+
+    private Long pendingDelivery(String newsletterStatus) {
+        Contact contact = new Contact();
+        contact.setEmail(newsletterStatus + "-" + unique + "@example.com");
+        contact.setName("Reader");
+        contact = contacts.save(contact);
+        NewsletterDelivery delivery = new NewsletterDelivery();
+        delivery.setNewsletterId(newsletter(newsletterStatus, "Hi").getId());
+        delivery.setContactId(contact.getId());
+        delivery.setEmailAtSend(contact.getEmail());
+        delivery.setStatus("pending");
+        delivery.setTrackingToken((unique + UUID.randomUUID() + UUID.randomUUID()).replace("-", "").substring(0, 40));
+        return deliveries.saveAndFlush(delivery).getId();
     }
 
     private static String encode(String url) {

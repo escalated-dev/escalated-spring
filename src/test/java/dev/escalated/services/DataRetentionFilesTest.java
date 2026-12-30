@@ -18,8 +18,16 @@ import java.nio.file.Path;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import org.hibernate.SessionFactory;
+import org.hibernate.stat.QueryStatistics;
+import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -182,6 +190,59 @@ class DataRetentionFilesTest {
         });
         assertThat(file).exists();
         assertThat(attachments.existsById(old.getId())).isTrue();
+    }
+
+    @Test
+    void theSameUploadTwiceGetsTwoPaths() {
+        LocalFileAttachmentStorage storage = new LocalFileAttachmentStorage(root);
+        Set<String> paths = new HashSet<>();
+        for (int i = 0; i < 200; i++) {
+            paths.add(storage.put("same.txt", new byte[] {1}, "text/plain"));
+        }
+        assertThat(paths).hasSize(200).allMatch(path -> path.matches(".*-\\d+-[0-9a-f]{8}-same\\.txt"));
+    }
+
+    @Test
+    void aFailedDeleteIsNotTriedTwiceInOneRun() throws Exception {
+        settings.set("retention_closed_tickets", "5_years", "data_retention");
+        settings.set("retention_attachments", "5_years", "data_retention");
+        Path file = Files.writeString(root.resolve("down.txt"), "x");
+        Attachment old = attachment(ticket(true), file);
+        jdbc.update("UPDATE escalated_attachments SET created_at = ? WHERE id = ?", Timestamp.from(LONG_AGO), old.getId());
+
+        List<String> tried = new ArrayList<>();
+        retention(new LocalFileAttachmentStorage(root) {
+            @Override
+            public boolean delete(String path) {
+                tried.add(path);
+                throw new IllegalStateException("storage is down");
+            }
+        }).purgeExpired(false, Instant.now());
+        assertThat(tried).containsOnlyOnce(file.toString());
+    }
+
+    @Test
+    void aFileThatManyAttachmentsUseIsLookedUpOneRowAtATime() throws Exception {
+        settings.set("retention_closed_tickets", "5_years", "data_retention");
+        Ticket expired = ticket(true);
+        Path file = Files.writeString(root.resolve("many.txt"), "x");
+        for (int i = 0; i < 4; i++) {
+            attachment(expired, file);
+        }
+        Statistics statistics = factory.unwrap(SessionFactory.class).getStatistics();
+        boolean enabled = statistics.isStatisticsEnabled();
+        statistics.setStatisticsEnabled(true);
+        statistics.clear();
+        try {
+            retention(new LocalFileAttachmentStorage(root)).purgeExpired(false, Instant.now());
+            List<QueryStatistics> lookups = Arrays.stream(statistics.getQueries())
+                    .filter(sql -> sql.contains("file_path = ")).map(statistics::getQueryStatistics).toList();
+            assertThat(lookups).as(Arrays.toString(statistics.getQueries())).isNotEmpty().allMatch(q -> q.getExecutionCount() >= 4
+                    && q.getExecutionRowCount() <= q.getExecutionCount());
+        } finally {
+            statistics.setStatisticsEnabled(enabled);
+        }
+        assertThat(file).doesNotExist();
     }
 
     @Test

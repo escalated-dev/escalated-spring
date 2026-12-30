@@ -224,9 +224,11 @@ public class AdminNewsletterController {
     }
 
     @DeleteMapping("/{newsletterId}")
+    @Transactional(transactionManager = EscalatedTransactionManagers.ESCALATED)
     public ResponseEntity<Map<String, Object>> destroy(Authentication auth, @PathVariable Long newsletterId) {
         permissions.require(auth, "newsletters.manage");
-        Newsletter newsletter = findNewsletter(newsletterId);
+        // Locked: it may start sending at the same moment.
+        Newsletter newsletter = newsletters.lockById(newsletterId).orElseThrow(() -> notFound(newsletterId));
         if (!"draft".equals(newsletter.getStatus())) {
             abort422("Only drafts can be deleted");
         }

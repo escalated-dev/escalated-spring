@@ -14,6 +14,11 @@ public interface AttachmentStorage {
     /**
      * Persist the given content and return a storage-specific path
      * or key.
+     *
+     * <p>Every call must return a new path, also for content or a name
+     * stored before. The retention purge deletes a file with the last
+     * attachment row that has its path, and it cannot see an upload whose
+     * row is not saved yet.
      */
     String put(String filename, byte[] content, String contentType);
 
@@ -21,10 +26,7 @@ public interface AttachmentStorage {
      * Delete the file at a path {@link #put} returned, for the data
      * retention purge. Deleting a file that is already gone succeeds.
      *
-     * <p>The purge itself counts the attachments that use a path and calls
-     * this once, when the last of them is gone. A storage whose {@link #put}
-     * returns the same path for the same content must therefore not keep its
-     * own count per upload: the file would never be deleted.
+     * <p>Called once for a path, when no attachment row has it any more.
      *
      * @return true when the file is gone; false when this storage does not
      *     delete files (the default) or the path is not one of its own.

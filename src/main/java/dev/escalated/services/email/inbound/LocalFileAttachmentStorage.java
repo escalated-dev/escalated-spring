@@ -8,11 +8,12 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
+import java.util.UUID;
 
 /**
  * Reference {@link AttachmentStorage} for hosts without cloud
  * storage — writes to the local filesystem under a configured root.
- * Files are prefixed with a UTC timestamp (including nanos) to avoid
+ * Files are prefixed with a UTC timestamp (including nanos) and a random part to avoid
  * collisions between uploads with the same original filename.
  *
  * <p>Host apps with durable cloud storage needs should implement
@@ -47,7 +48,8 @@ public class LocalFileAttachmentStorage implements AttachmentStorage {
     @Override
     public String put(String filename, byte[] content, String contentType) {
         Instant now = Instant.now();
-        String prefix = PREFIX.format(now) + "-" + now.getNano();
+        String prefix = PREFIX.format(now) + "-" + now.getNano()
+                + "-" + UUID.randomUUID().toString().substring(0, 8);
         String storedName = prefix + "-" + filename;
         Path full = root.resolve(storedName);
 

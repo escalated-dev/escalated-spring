@@ -4,7 +4,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -23,6 +25,8 @@ import dev.escalated.repositories.NewsletterListMemberRepository;
 import dev.escalated.repositories.NewsletterListRepository;
 import dev.escalated.repositories.NewsletterRepository;
 import dev.escalated.repositories.NewsletterTemplateRepository;
+import jakarta.mail.Session;
+import jakarta.mail.internet.MimeMessage;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -181,6 +185,35 @@ class NewsletterEngineServiceTest {
         dispatcher.dispatchBatch();
 
         verify(deliveryRepository, never()).findPendingForDispatch(any(), any(Pageable.class));
+    }
+
+    @Test
+    void dispatcher_sendsOnlyTheDeliveriesItClaimed() {
+        Newsletter newsletter = new Newsletter();
+        newsletter.setId(1L);
+        newsletter.setStatus("sending");
+        newsletter.setSubject("Hi");
+        newsletter.setFromEmail("news@example.com");
+        newsletter.setTheme("default");
+        newsletter.setBodyMarkdown("Hi");
+        NewsletterDelivery taken = delivery("taken", "pending");
+        taken.setId(10L);
+        NewsletterDelivery own = delivery("own", "pending");
+        own.setId(11L);
+        when(deliveryRepository.findPendingForDispatch(any(), any())).thenReturn(List.of(taken, own));
+        when(deliveryRepository.claimPending(eq(10L), any())).thenReturn(0);
+        when(deliveryRepository.claimPending(eq(11L), any())).thenReturn(1);
+        when(deliveryRepository.findById(10L)).thenReturn(Optional.of(taken));
+        when(deliveryRepository.findById(11L)).thenReturn(Optional.of(own));
+        when(newsletterRepository.findById(1L)).thenReturn(Optional.of(newsletter));
+        when(contactRepository.findById(1L)).thenReturn(Optional.of(contact(own)));
+        when(mailSender.createMimeMessage()).thenReturn(new MimeMessage((Session) null));
+
+        dispatcher.dispatchBatch();
+
+        verify(mailSender, times(1)).send(any(MimeMessage.class));
+        assertEquals("sent", own.getStatus());
+        assertEquals("pending", taken.getStatus());
     }
 
     @Test

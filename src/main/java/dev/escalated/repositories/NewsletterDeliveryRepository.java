@@ -1,13 +1,11 @@
 package dev.escalated.repositories;
 
 import dev.escalated.models.newsletter.NewsletterDelivery;
-import jakarta.persistence.LockModeType;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -26,14 +24,24 @@ public interface NewsletterDeliveryRepository extends JpaRepository<NewsletterDe
 
     long countByNewsletterIdAndStatusIn(Long newsletterId, Collection<String> statuses);
 
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    /** Only of newsletters that are being sent: a paused one keeps its pending deliveries. */
     @Query("""
             SELECT d FROM NewsletterDelivery d
             WHERE d.status = 'pending'
               AND (d.nextAttemptAt IS NULL OR d.nextAttemptAt <= :now)
+              AND d.newsletterId IN (SELECT n.id FROM Newsletter n WHERE n.status = 'sending')
             ORDER BY d.id ASC
             """)
     List<NewsletterDelivery> findPendingForDispatch(@Param("now") Instant now, Pageable pageable);
+
+    /** Takes a pending delivery for this run: 1, or 0 when another run took it first. */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+            UPDATE NewsletterDelivery d
+            SET d.status = 'queued', d.claimedAt = :now
+            WHERE d.id = :id AND d.status = 'pending'
+            """)
+    int claimPending(@Param("id") Long id, @Param("now") Instant now);
 
     @Query("""
             SELECT d FROM NewsletterDelivery d
