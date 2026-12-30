@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The data retention purge also deletes the files of attachments, unless another attachment uses the same file. A file that could not be deleted is tried again on the next run. The purge logs how many attachments it really deleted.
 - A newsletter that was paused after too many bounces is no longer sent to the rest of its list, and two instances that send at the same moment no longer mail the same recipient twice.
+- A newsletter sent right away can no longer be marked as sent before its deliveries are created.
 - When two agents accept the same waiting chat at the same moment, only the first gets it. The other request is answered with 409.
 
 ### Upgrade notes

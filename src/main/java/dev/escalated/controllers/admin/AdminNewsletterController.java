@@ -116,7 +116,9 @@ public class AdminNewsletterController {
         return ResponseEntity.ok(inertia("Escalated/Admin/Newsletters/Compose", composeProps()));
     }
 
+    // One transaction: a dispatch run must not see it sending before its deliveries are there.
     @PostMapping
+    @Transactional(transactionManager = EscalatedTransactionManagers.ESCALATED)
     public ResponseEntity<Map<String, Object>> store(Authentication auth, @RequestBody Map<String, Object> body) {
         permissions.require(auth, "newsletters.manage");
         NewsletterForm form = validateForm(body);

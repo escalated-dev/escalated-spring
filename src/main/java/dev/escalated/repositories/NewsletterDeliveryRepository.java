@@ -34,12 +34,17 @@ public interface NewsletterDeliveryRepository extends JpaRepository<NewsletterDe
             """)
     List<NewsletterDelivery> findPendingForDispatch(@Param("now") Instant now, Pageable pageable);
 
-    /** Takes a pending delivery for this run: 1, or 0 when another run took it first. */
+    /**
+     * Takes a delivery for this run: 1, or 0 when it no longer meets the conditions of
+     * {@link #findPendingForDispatch}, because another run took it or its newsletter was paused.
+     */
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("""
             UPDATE NewsletterDelivery d
             SET d.status = 'queued', d.claimedAt = :now
             WHERE d.id = :id AND d.status = 'pending'
+              AND (d.nextAttemptAt IS NULL OR d.nextAttemptAt <= :now)
+              AND d.newsletterId IN (SELECT n.id FROM Newsletter n WHERE n.status = 'sending')
             """)
     int claimPending(@Param("id") Long id, @Param("now") Instant now);
 

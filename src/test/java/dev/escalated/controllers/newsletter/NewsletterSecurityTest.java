@@ -2,6 +2,8 @@ package dev.escalated.controllers.newsletter;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -31,8 +33,10 @@ import dev.escalated.services.newsletter.NewsletterRenderer;
 import hostapp.HostApplication;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HashSet;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -52,9 +56,11 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /** Which newsletters may still be changed, by whom, and where click links lead. */
@@ -76,7 +82,7 @@ class NewsletterSecurityTest {
     @Autowired private NewsletterListRepository lists;
     @Autowired private NewsletterDeliveryRepository deliveries;
     @Autowired private ContactRepository contacts;
-    @Autowired private NewsletterPlanner planner;
+    @MockitoSpyBean private NewsletterPlanner planner;
     @Autowired private NewsletterRenderer renderer;
     @Autowired @Qualifier(EscalatedTransactionManagers.ESCALATED) private PlatformTransactionManager transactions;
 
@@ -165,6 +171,25 @@ class NewsletterSecurityTest {
     }
 
     @Test
+    void aNewNewsletterIsNotSeenSendingBeforeItIsPlanned() throws Exception {
+        TransactionTemplate elsewhere = new TransactionTemplate(transactions);
+        elsewhere.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        List<Boolean> seen = new ArrayList<>();
+        doAnswer(call -> {
+            Long id = call.<Newsletter>getArgument(0).getId();
+            seen.add(elsewhere.execute(status -> newsletters.existsById(id)));
+            return call.callRealMethod();
+        }).when(planner).plan(any());
+
+        mvc.perform(post(ADMIN).with(user(admin("newsletters.manage", "newsletters.send").getEmail()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"subject\":\"New\",\"from_email\":\"news@example.com\",\"target_list_id\":"
+                                + list.getId() + ",\"status\":\"sending\"}"))
+                .andExpect(status().is2xxSuccessful());
+        assertThat(seen).containsExactly(false);
+    }
+
+    @Test
     void aDraftThatStartsSendingMeanwhileIsNotDeleted() throws Exception {
         String manager = admin("newsletters.manage").getEmail();
         Newsletter draft = newsletter("draft", "Hi");
@@ -213,6 +238,13 @@ class NewsletterSecurityTest {
             Long paused = pendingDelivery("paused");
             assertThat(deliveries.findPendingForDispatch(Instant.now(), PageRequest.of(0, 1000)))
                     .extracting(NewsletterDelivery::getId).contains(sending).doesNotContain(paused);
+            // Paused, or put off by a failed attempt, since this run read it.
+            assertThat(deliveries.claimPending(paused, Instant.now())).isZero();
+            Long later = pendingDelivery("sending");
+            NewsletterDelivery failed = deliveries.findById(later).orElseThrow();
+            failed.setNextAttemptAt(Instant.now().plusSeconds(60));
+            deliveries.saveAndFlush(failed);
+            assertThat(deliveries.claimPending(later, Instant.now())).isZero();
             assertThat(deliveries.claimPending(sending, Instant.now())).isEqualTo(1);
             assertThat(deliveries.claimPending(sending, Instant.now())).isZero();
         });
@@ -220,7 +252,7 @@ class NewsletterSecurityTest {
 
     private Long pendingDelivery(String newsletterStatus) {
         Contact contact = new Contact();
-        contact.setEmail(newsletterStatus + "-" + unique + "@example.com");
+        contact.setEmail(newsletterStatus + "-" + UUID.randomUUID() + "@example.com");
         contact.setName("Reader");
         contact = contacts.save(contact);
         NewsletterDelivery delivery = new NewsletterDelivery();

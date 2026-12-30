@@ -203,6 +203,36 @@ class DataRetentionFilesTest {
     }
 
     @Test
+    void aLongFilenameStillFitsTheColumnAndKeepsItsExtension() {
+        String path = new LocalFileAttachmentStorage(root).put("n".repeat(120) + ".pdf", new byte[] {1}, "application/pdf");
+        assertThat(Path.of(path)).exists();
+        assertThat(path).hasSizeLessThanOrEqualTo(255).endsWith("n.pdf");
+        assertThat(Path.of(path).getFileName().toString().length()).isLessThan(150);
+    }
+
+    @Test
+    void withoutAStorageTheRowsGoAtOnce() {
+        settings.set("retention_attachments", "5_years", "data_retention");
+        Ticket ticket = ticket(false);
+        List<Long> old = new ArrayList<>();
+        for (int i = 0; i < 3; i++) {
+            old.add(attachment(ticket, root.resolve("old-" + i)).getId());
+            jdbc.update("UPDATE escalated_attachments SET created_at = ? WHERE id = ?", Timestamp.from(LONG_AGO), old.get(i));
+        }
+        Statistics statistics = factory.unwrap(SessionFactory.class).getStatistics();
+        boolean enabled = statistics.isStatisticsEnabled();
+        statistics.setStatisticsEnabled(true);
+        statistics.clear();
+        try {
+            assertThat(retention(null).purgeExpired(false, Instant.now()).attachments()).isGreaterThanOrEqualTo(3);
+            assertThat(statistics.getQueries()).noneMatch(sql -> sql.contains("file_path"));
+        } finally {
+            statistics.setStatisticsEnabled(enabled);
+        }
+        assertThat(attachments.findAllById(old)).isEmpty();
+    }
+
+    @Test
     void aFailedDeleteIsNotTriedTwiceInOneRun() throws Exception {
         settings.set("retention_closed_tickets", "5_years", "data_retention");
         settings.set("retention_attachments", "5_years", "data_retention");

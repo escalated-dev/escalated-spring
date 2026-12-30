@@ -90,14 +90,13 @@ public class NewsletterDispatcher {
             return;
         }
 
-        Instant claimedAt = Instant.now();
-        // Another instance may have read the same rows: send only what this run claims.
-        List<Long> claimed = pending.stream().map(NewsletterDelivery::getId)
-                .filter(id -> deliveries.claimPending(id, claimedAt) == 1)
-                .toList();
-        incrementSentThisMinute(claimed.size());
-
-        claimed.forEach(this::dispatchOne);
+        // Claimed one by one, right before mailing: another instance may have read the same rows.
+        for (Long id : pending.stream().map(NewsletterDelivery::getId).toList()) {
+            if (deliveries.claimPending(id, Instant.now()) == 1) {
+                incrementSentThisMinute(1);
+                dispatchOne(id);
+            }
+        }
 
         finalizeCompletedNewsletters();
         checkAutoPauseAcrossActiveNewsletters();

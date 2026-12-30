@@ -27,6 +27,11 @@ public class LocalFileAttachmentStorage implements AttachmentStorage {
             .ofPattern("yyyyMMddHHmmss")
             .withZone(ZoneOffset.UTC);
 
+    /** The length of the {@code file_path} column. */
+    private static final int MAX_PATH = 255;
+    /** How much of the original filename a stored name keeps. */
+    private static final int MAX_NAME = 100;
+
     private final Path root;
 
     public LocalFileAttachmentStorage(Path root) {
@@ -50,8 +55,13 @@ public class LocalFileAttachmentStorage implements AttachmentStorage {
         Instant now = Instant.now();
         String prefix = PREFIX.format(now) + "-" + now.getNano()
                 + "-" + UUID.randomUUID().toString().substring(0, 8);
-        String storedName = prefix + "-" + filename;
-        Path full = root.resolve(storedName);
+        // The end of the name, so that the extension stays.
+        int room = MAX_PATH - root.resolve(prefix + "-").toString().length();
+        int start = Math.max(0, filename.length() - Math.max(0, Math.min(room, MAX_NAME)));
+        if (start > 0 && start < filename.length() && Character.isLowSurrogate(filename.charAt(start))) {
+            start++;
+        }
+        Path full = root.resolve(prefix + "-" + filename.substring(start));
 
         try {
             Files.write(full, content);

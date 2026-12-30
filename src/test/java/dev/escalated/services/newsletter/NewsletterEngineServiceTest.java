@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -34,6 +35,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
@@ -200,7 +202,11 @@ class NewsletterEngineServiceTest {
         taken.setId(10L);
         NewsletterDelivery own = delivery("own", "pending");
         own.setId(11L);
-        when(deliveryRepository.findPendingForDispatch(any(), any())).thenReturn(List.of(taken, own));
+        NewsletterDelivery next = delivery("next", "pending");
+        next.setId(12L);
+        when(deliveryRepository.findPendingForDispatch(any(), any())).thenReturn(List.of(taken, own, next));
+        when(deliveryRepository.claimPending(eq(12L), any())).thenReturn(1);
+        when(deliveryRepository.findById(12L)).thenReturn(Optional.of(next));
         when(deliveryRepository.claimPending(eq(10L), any())).thenReturn(0);
         when(deliveryRepository.claimPending(eq(11L), any())).thenReturn(1);
         when(deliveryRepository.findById(10L)).thenReturn(Optional.of(taken));
@@ -211,7 +217,13 @@ class NewsletterEngineServiceTest {
 
         dispatcher.dispatchBatch();
 
-        verify(mailSender, times(1)).send(any(MimeMessage.class));
+        verify(mailSender, times(2)).send(any(MimeMessage.class));
+        // Each is claimed right before it is mailed.
+        InOrder order = inOrder(deliveryRepository, mailSender);
+        order.verify(deliveryRepository).claimPending(eq(11L), any());
+        order.verify(mailSender).send(any(MimeMessage.class));
+        order.verify(deliveryRepository).claimPending(eq(12L), any());
+        order.verify(mailSender).send(any(MimeMessage.class));
         assertEquals("sent", own.getStatus());
         assertEquals("pending", taken.getStatus());
     }

@@ -221,6 +221,9 @@ public class DataRetentionService {
     /** Deletes the attachments {@code where} selects with their files, and returns how many. */
     private int deleteAttachments(String where, Instant cutoff) {
         AttachmentStorage files = storage.getIfAvailable();
+        if (files == null) {
+            return deleteAttachmentRows(where, cutoff);
+        }
         int deleted = 0;
         int kept = 0;
         int[] left = {0};
@@ -244,11 +247,27 @@ public class DataRetentionService {
             }
         }
         if (left[0] > 0) {
-            log.warn("[DataRetention] {} file(s) of purged attachments were left in place: there is no"
-                    + " AttachmentStorage bean, or it does not delete them.", left[0]);
+            log.warn("[DataRetention] {} file(s) of purged attachments were left in place: the"
+                    + " AttachmentStorage bean does not delete them.", left[0]);
         }
         if (kept > 0) {
             log.warn("[DataRetention] {} attachment(s) could not be deleted; the next run tries again.", kept);
+        }
+        return deleted;
+    }
+
+    /** Without a storage no file can be deleted, so the rows go at once. */
+    private int deleteAttachmentRows(String where, Instant cutoff) {
+        int deleted = transactions.execute(status -> {
+            Query delete = entityManager.createNativeQuery("DELETE FROM escalated_attachments WHERE " + where);
+            if (cutoff != null) {
+                delete.setParameter("cutoff", cutoff);
+            }
+            return delete.executeUpdate();
+        });
+        if (deleted > 0) {
+            log.warn("[DataRetention] {} attachment(s) were purged without their files: there is no"
+                    + " AttachmentStorage bean.", deleted);
         }
         return deleted;
     }
@@ -280,7 +299,7 @@ public class DataRetentionService {
         boolean shared = !entityManager.createNativeQuery(
                         "SELECT id FROM escalated_attachments WHERE file_path = :path LIMIT 1 FOR UPDATE")
                 .setParameter("path", path).getResultList().isEmpty();
-        if (!shared && (files == null || !files.delete(path))) {
+        if (!shared && !files.delete(path)) {
             left[0]++;
         }
         return true;
