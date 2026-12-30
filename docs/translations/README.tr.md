@@ -155,7 +155,7 @@
 ## Özellikler
 
 ```bash
-git clone --depth 1 --branch v0.2.18 https://github.com/escalated-dev/escalated-spring.git
+git clone --depth 1 --branch v0.2.19 https://github.com/escalated-dev/escalated-spring.git
 cd escalated-spring
 ./gradlew publishToMavenLocal
 ```
@@ -167,11 +167,11 @@ repositories {
 }
 
 dependencies {
-    implementation("dev.escalated:escalated-spring:0.2.18")
+    implementation("dev.escalated:escalated-spring:0.2.19")
 }
 ```
 
-Ardından `implementation("dev.escalated:escalated-spring:0.2.18")` satırını `mavenLocal()` ile birlikte uygulamanıza ekleyin ve `escalated.enabled=true` ayarını yapın. Java 17+ ve Spring Boot 4.2 gerekir. [Başlangıç kılavuzu](../getting-started.md) yapılandırmayı, veritabanını ve oturum açmayı anlatır; [Inertia sayfaları](../ui.md) ise `escalated.ui.enabled=true` ile ortak ekranları açar.
+Ardından `implementation("dev.escalated:escalated-spring:0.2.19")` satırını `mavenLocal()` ile birlikte uygulamanıza ekleyin ve `escalated.enabled=true` ayarını yapın. Java 17+ ve Spring Boot 4.2 gerekir. [Başlangıç kılavuzu](../getting-started.md) yapılandırmayı, veritabanını ve oturum açmayı anlatır; [Inertia sayfaları](../ui.md) ise `escalated.ui.enabled=true` ile ortak ekranları açar.
 
 ## tiketler, ekler, etkinlik zaman çizelgesi
 
