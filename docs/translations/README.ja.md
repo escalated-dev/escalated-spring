@@ -155,7 +155,7 @@
 ## 機能一覧
 
 ```bash
-git clone --depth 1 --branch v0.2.19 https://github.com/escalated-dev/escalated-spring.git
+git clone --depth 1 --branch v0.2.20 https://github.com/escalated-dev/escalated-spring.git
 cd escalated-spring
 ./gradlew publishToMavenLocal
 ```
@@ -167,11 +167,11 @@ repositories {
 }
 
 dependencies {
-    implementation("dev.escalated:escalated-spring:0.2.19")
+    implementation("dev.escalated:escalated-spring:0.2.20")
 }
 ```
 
-その後、`mavenLocal()` とあわせて `implementation("dev.escalated:escalated-spring:0.2.19")` をアプリに追加し、`escalated.enabled=true` を設定します。Java 17 以上と Spring Boot 4.2 が必要です。設定、データベース、サインインについては[スタートガイド](../getting-started.md)を、`escalated.ui.enabled=true` で共通画面を有効にする方法は [Inertia ページ](../ui.md)を参照してください。
+その後、`mavenLocal()` とあわせて `implementation("dev.escalated:escalated-spring:0.2.20")` をアプリに追加し、`escalated.enabled=true` を設定します。Java 17 以上と Spring Boot 4.2 が必要です。設定、データベース、サインインについては[スタートガイド](../getting-started.md)を、`escalated.ui.enabled=true` で共通画面を有効にする方法は [Inertia ページ](../ui.md)を参照してください。
 
 ## グ、添付ファイル、アクティビティタイムライン
 
