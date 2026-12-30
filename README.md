@@ -160,7 +160,7 @@ The shared agent and admin pages require `@escalated-dev/escalated` 0.12.16 or l
 The library is not on Maven Central. Build the tagged GitHub release into your local Maven repository (`gradlew.bat` on Windows; every machine that builds the app, including CI, needs this step):
 
 ```bash
-git clone --depth 1 --branch v0.2.19 https://github.com/escalated-dev/escalated-spring.git
+git clone --depth 1 --branch v0.2.20 https://github.com/escalated-dev/escalated-spring.git
 cd escalated-spring
 ./gradlew publishToMavenLocal
 ```
@@ -172,7 +172,7 @@ repositories {
 }
 
 dependencies {
-    implementation("dev.escalated:escalated-spring:0.2.19")
+    implementation("dev.escalated:escalated-spring:0.2.20")
 }
 ```
 

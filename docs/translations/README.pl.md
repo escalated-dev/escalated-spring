@@ -155,7 +155,7 @@
 ## Funkcje
 
 ```bash
-git clone --depth 1 --branch v0.2.19 https://github.com/escalated-dev/escalated-spring.git
+git clone --depth 1 --branch v0.2.20 https://github.com/escalated-dev/escalated-spring.git
 cd escalated-spring
 ./gradlew publishToMavenLocal
 ```
@@ -167,11 +167,11 @@ repositories {
 }
 
 dependencies {
-    implementation("dev.escalated:escalated-spring:0.2.19")
+    implementation("dev.escalated:escalated-spring:0.2.20")
 }
 ```
 
-Następnie dodaj `implementation("dev.escalated:escalated-spring:0.2.19")` z `mavenLocal()` do swojej aplikacji i ustaw `escalated.enabled=true`. Wymaga Java 17+ i Spring Boot 4.2. [Przewodnik na start](../getting-started.md) opisuje konfigurację, bazę danych i logowanie, a [strony Inertia](../ui.md) włączają wspólne ekrany przez `escalated.ui.enabled=true`.
+Następnie dodaj `implementation("dev.escalated:escalated-spring:0.2.20")` z `mavenLocal()` do swojej aplikacji i ustaw `escalated.enabled=true`. Wymaga Java 17+ i Spring Boot 4.2. [Przewodnik na start](../getting-started.md) opisuje konfigurację, bazę danych i logowanie, a [strony Inertia](../ui.md) włączają wspólne ekrany przez `escalated.ui.enabled=true`.
 
 ## agi, załączniki, oś czasu aktywności
 
