@@ -13,6 +13,7 @@ import dev.escalated.services.email.inbound.AttachmentStorage;
 import dev.escalated.services.email.inbound.LocalFileAttachmentStorage;
 import hostapp.HostApplication;
 import jakarta.persistence.EntityManagerFactory;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Timestamp;
@@ -208,6 +209,13 @@ class DataRetentionFilesTest {
         assertThat(Path.of(path)).exists();
         assertThat(path).hasSizeLessThanOrEqualTo(255).endsWith("n.pdf");
         assertThat(Path.of(path).getFileName().toString().length()).isLessThan(150);
+    }
+
+    @Test
+    void aLongFilenameInAnotherScriptFitsTheFileSystem() {
+        String path = new LocalFileAttachmentStorage(root).put("\u8acb".repeat(90) + ".pdf", new byte[] {1}, "application/pdf");
+        assertThat(Path.of(path).getFileName().toString().getBytes(StandardCharsets.UTF_8)).hasSizeLessThan(256);
+        assertThat(path).endsWith("\u8acb.pdf");
     }
 
     @Test

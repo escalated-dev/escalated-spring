@@ -2,6 +2,7 @@ package dev.escalated.services.email.inbound;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
@@ -31,6 +32,8 @@ public class LocalFileAttachmentStorage implements AttachmentStorage {
     private static final int MAX_PATH = 255;
     /** How much of the original filename a stored name keeps. */
     private static final int MAX_NAME = 100;
+    /** The same in UTF-8 bytes. */
+    private static final int MAX_NAME_BYTES = 180;
 
     private final Path root;
 
@@ -58,6 +61,10 @@ public class LocalFileAttachmentStorage implements AttachmentStorage {
         // The end of the name, so that the extension stays.
         int room = MAX_PATH - root.resolve(prefix + "-").toString().length();
         int start = Math.max(0, filename.length() - Math.max(0, Math.min(room, MAX_NAME)));
+        // File systems limit a name in bytes, so names in other scripts keep fewer characters.
+        while (filename.substring(start).getBytes(StandardCharsets.UTF_8).length > MAX_NAME_BYTES) {
+            start++;
+        }
         if (start > 0 && start < filename.length() && Character.isLowSurrogate(filename.charAt(start))) {
             start++;
         }
