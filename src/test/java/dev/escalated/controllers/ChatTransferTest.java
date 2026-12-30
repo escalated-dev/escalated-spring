@@ -255,11 +255,13 @@ class ChatTransferTest {
     }
 
     @Test
-    void aWaitingChatGoesToTheFirstAgentOnly() {
+    void aWaitingChatGoesToTheFirstAgentOnly() throws Exception {
         ChatSession waiting = waitingChat();
 
-        chats.accept(waiting.getId(), from.getId());
-        assertThatThrownBy(() -> chats.accept(waiting.getId(), to.getId())).isInstanceOf(IllegalStateException.class);
+        mockMvc.perform(post("/escalated/api/agent/chat/{id}/accept", waiting.getId()).with(user(from.getEmail())))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/escalated/api/agent/chat/{id}/accept", waiting.getId()).with(user(to.getEmail())))
+                .andExpect(status().isConflict());
 
         assertThat(chats.findById(waiting.getId()).getAgentId()).isEqualTo(from.getId());
         assertThat(assignedAgentId(waiting.getTicketId())).isEqualTo(from.getId());

@@ -137,6 +137,13 @@ public class ChatSessionService {
                 .plus(java.time.Duration.ofMinutes(Math.max(5, Math.min(minutes, 7 * 24 * 60))));
     }
 
+    /** The chat to accept was accepted by another agent, or has ended. */
+    public static class NotWaitingException extends IllegalStateException {
+        public NotWaitingException() {
+            super("Chat session is not in a waiting state.");
+        }
+    }
+
     /** A chat started from the widget, with the token the widget uses for it. */
     public record WidgetChat(ChatSession session, String token) {
     }
@@ -232,7 +239,7 @@ public class ChatSessionService {
         findById(sessionId);
         // One statement, so of two agents who accept at the same moment only one gets the chat.
         if (chatSessionRepository.claimWaiting(sessionId, agentId, Instant.now()) == 0) {
-            throw new IllegalStateException("Chat session is not in a waiting state.");
+            throw new NotWaitingException();
         }
         ChatSession session = findById(sessionId);
 

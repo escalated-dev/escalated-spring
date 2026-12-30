@@ -21,10 +21,10 @@ public interface AttachmentStorage {
      * Delete the file at a path {@link #put} returned, for the data
      * retention purge. Deleting a file that is already gone succeeds.
      *
-     * <p>The purge keeps a file that another attachment row uses, but it
-     * cannot see an upload whose row is not saved yet. A storage whose
-     * {@link #put} returns the same path for the same content must count
-     * its references itself and delete the file with the last one.
+     * <p>The purge itself counts the attachments that use a path and calls
+     * this once, when the last of them is gone. A storage whose {@link #put}
+     * returns the same path for the same content must therefore not keep its
+     * own count per upload: the file would never be deleted.
      *
      * @return true when the file is gone; false when this storage does not
      *     delete files (the default) or the path is not one of its own.

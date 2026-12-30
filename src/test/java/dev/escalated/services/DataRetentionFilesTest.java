@@ -169,6 +169,22 @@ class DataRetentionFilesTest {
     }
 
     @Test
+    void aSettingThatIsNeverCommittedDeletesNothing() throws Exception {
+        settings.set("retention_attachments", "never", "data_retention");
+        Path file = Files.writeString(root.resolve("uncommitted.txt"), "x");
+        Attachment old = attachment(ticket(false), file);
+        jdbc.update("UPDATE escalated_attachments SET created_at = ? WHERE id = ?", Timestamp.from(LONG_AGO), old.getId());
+
+        new TransactionTemplate(transactions).executeWithoutResult(status -> {
+            settings.set("retention_attachments", "5_years", "data_retention");
+            retention(new LocalFileAttachmentStorage(root)).purgeExpired(false, Instant.now());
+            status.setRollbackOnly();
+        });
+        assertThat(file).exists();
+        assertThat(attachments.existsById(old.getId())).isTrue();
+    }
+
+    @Test
     void withoutADeletingStorageTheRowsStillGo() throws Exception {
         settings.set("retention_closed_tickets", "5_years", "data_retention");
         Path file = Files.writeString(root.resolve("kept.txt"), "x");

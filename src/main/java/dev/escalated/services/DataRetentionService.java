@@ -149,18 +149,24 @@ public class DataRetentionService {
 
     /** Runs the purge as of {@code now}. With {@code dryRun} it only counts. */
     public Report purgeExpired(boolean dryRun, Instant now) {
-        Report report = transactions.execute(status -> purgeRows(dryRun, now));
+        // Read once and in here: the caller's transaction may hold a setting that is never committed.
+        Instant[] attachmentCutoff = {null};
+        Report report = transactions.execute(status -> {
+            attachmentCutoff[0] = cutoff("retention_attachments", now).orElse(null);
+            return purgeRows(dryRun, now, attachmentCutoff[0]);
+        });
         if (!dryRun) {
-            int attachments = deleteAttachments(DETACHED, null)
-                    + cutoff("retention_attachments", now)
-                            .map(cutoff -> deleteAttachments("created_at < :cutoff", cutoff)).orElse(0);
+            int attachments = deleteAttachments(DETACHED, null);
+            if (attachmentCutoff[0] != null) {
+                attachments += deleteAttachments("created_at < :cutoff", attachmentCutoff[0]);
+            }
             return new Report(false, report.closedTickets(), attachments, report.auditLogs(),
                     report.guestVerifications());
         }
         return report;
     }
 
-    private Report purgeRows(boolean dryRun, Instant now) {
+    private Report purgeRows(boolean dryRun, Instant now, Instant attachmentCutoff) {
         int closed = 0;
         Optional<Instant> ticketCutoff = cutoff("retention_closed_tickets", now);
         if (ticketCutoff.isPresent()) {
@@ -170,9 +176,8 @@ public class DataRetentionService {
             }
         }
 
-        int attachments = cutoff("retention_attachments", now)
-                .map(c -> (int) count("SELECT COUNT(*) FROM escalated_attachments WHERE created_at < :cutoff", c))
-                .orElse(0);
+        int attachments = attachmentCutoff == null ? 0
+                : (int) count("SELECT COUNT(*) FROM escalated_attachments WHERE created_at < :cutoff", attachmentCutoff);
         int auditLogs = purgeBefore("retention_audit_logs", "escalated_audit_logs", now, dryRun);
 
         int guestCodes = (int) count("SELECT COUNT(*) FROM escalated_guest_verifications WHERE expires_at <= :cutoff", now);

@@ -7,6 +7,7 @@ import dev.escalated.repositories.AgentProfileRepository;
 import dev.escalated.services.ChatSessionService;
 import java.util.List;
 import java.util.Map;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -16,6 +17,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 /**
  * Agent-facing endpoints for managing live chat sessions.
@@ -51,8 +53,11 @@ public class AgentChatController {
         Long agentId = agents.findByEmail(authentication.getName())
                 .map(AgentProfile::getId)
                 .orElse(body == null ? null : body.get("agentId"));
-        ChatSession session = chatSessionService.accept(sessionId, agentId);
-        return ResponseEntity.ok(session);
+        try {
+            return ResponseEntity.ok(chatSessionService.accept(sessionId, agentId));
+        } catch (ChatSessionService.NotWaitingException e) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, e.getMessage(), e);
+        }
     }
 
     @PostMapping("/{sessionId}/messages")
