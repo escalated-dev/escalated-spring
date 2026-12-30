@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -43,6 +44,7 @@ import org.mockito.quality.Strictness;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.transaction.PlatformTransactionManager;
 
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
@@ -87,7 +89,8 @@ class NewsletterEngineServiceTest {
                 templateRepository,
                 contactRepository,
                 renderer,
-                mailSender);
+                mailSender,
+                mock(PlatformTransactionManager.class));
     }
 
     @Test
@@ -224,8 +227,25 @@ class NewsletterEngineServiceTest {
         order.verify(mailSender).send(any(MimeMessage.class));
         order.verify(deliveryRepository).claimPending(eq(12L), any());
         order.verify(mailSender).send(any(MimeMessage.class));
-        assertEquals("sent", own.getStatus());
-        assertEquals("pending", taken.getStatus());
+        verify(deliveryRepository).recordSent(eq(11L), any());
+        verify(deliveryRepository, never()).recordSent(eq(10L), any());
+    }
+
+    @Test
+    void renderer_dropsTheSameLinksWithoutTracking() {
+        NewsletterRenderer.Options options = new NewsletterRenderer.Options();
+        options.themesDir = "src/main/resources/templates/escalated/newsletter_themes";
+        options.markdownToHtml = md -> "<a href=\"ftp://files.example.com/a\">A</a><a href=\"https://example.com/b\">B</a>";
+        Newsletter newsletter = new Newsletter();
+        newsletter.setTheme("default");
+        newsletter.setBodyMarkdown("Hi");
+        NewsletterDelivery delivery = delivery("token", "pending");
+
+        String html = new NewsletterRenderer(options).renderUntracked(delivery, newsletter, contact(delivery), null);
+
+        assertTrue(html.contains("<a href=\"#\">A</a><a href=\"https://example.com/b\">B</a>"));
+        assertFalse(html.contains("ftp://"));
+        assertFalse(html.contains("/escalated/n/c/"));
     }
 
     @Test

@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -20,6 +21,10 @@ public interface NewsletterRepository extends JpaRepository<Newsletter, Long> {
     List<Newsletter> findByStatusAndScheduledAtLessThanEqual(String status, Instant scheduledAt);
 
     List<Newsletter> findByStatus(String status);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("UPDATE Newsletter n SET n.summarySent = n.summarySent + 1 WHERE n.id = :id")
+    int incrementSummarySent(@Param("id") Long id);
 
     /** Locked, so an edit and the start of sending cannot overlap. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)

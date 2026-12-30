@@ -48,6 +48,26 @@ public interface NewsletterDeliveryRepository extends JpaRepository<NewsletterDe
             """)
     int claimPending(@Param("id") Long id, @Param("now") Instant now);
 
+    /** The mail went out. A bounce or complaint that was recorded meanwhile stays. */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+            UPDATE NewsletterDelivery d
+            SET d.status = 'sent', d.sentAt = :now, d.claimedAt = NULL, d.nextAttemptAt = NULL
+            WHERE d.id = :id AND d.status IN ('queued', 'pending')
+            """)
+    int recordSent(@Param("id") Long id, @Param("now") Instant now);
+
+    /** The mail did not go out: {@code status} is pending for another attempt, or failed. */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+            UPDATE NewsletterDelivery d
+            SET d.status = :status, d.attemptCount = :attempts, d.failureReason = :reason,
+                d.nextAttemptAt = :nextAttemptAt, d.claimedAt = NULL
+            WHERE d.id = :id AND d.status = 'queued'
+            """)
+    int recordFailedAttempt(@Param("id") Long id, @Param("status") String status, @Param("attempts") short attempts,
+            @Param("reason") String reason, @Param("nextAttemptAt") Instant nextAttemptAt);
+
     @Query("""
             SELECT d FROM NewsletterDelivery d
             WHERE d.newsletterId = :newsletterId

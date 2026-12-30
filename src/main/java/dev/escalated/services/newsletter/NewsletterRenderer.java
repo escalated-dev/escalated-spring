@@ -36,13 +36,19 @@ public class NewsletterRenderer {
     }
 
     public String render(NewsletterDelivery delivery, Newsletter newsletter, Contact contact, NewsletterTemplate template) {
-        String themed = renderUntracked(delivery, newsletter, contact, template);
+        String themed = renderThemed(delivery, newsletter, contact, template);
         if (!opts.trackingEnabled) return themed;
-        return injectPixel(rewriteLinks(themed, delivery), delivery);
+        return injectPixel(rewriteLinks(themed, delivery, true), delivery);
     }
 
-    /** As {@link #render}, with direct links and no pixel: for previews and test mail. */
+    /** As {@link #render}, with the same links but direct ones, and no pixel: for previews and test mail. */
     public String renderUntracked(
+            NewsletterDelivery delivery, Newsletter newsletter, Contact contact, NewsletterTemplate template) {
+        String themed = renderThemed(delivery, newsletter, contact, template);
+        return opts.trackingEnabled ? rewriteLinks(themed, delivery, false) : themed;
+    }
+
+    private String renderThemed(
             NewsletterDelivery delivery, Newsletter newsletter, Contact contact, NewsletterTemplate template) {
         String bodyMd = first(newsletter.getBodyMarkdown(), template != null ? template.getBodyMarkdown() : "");
         String themeSlug = first(newsletter.getTheme(), template != null ? template.getTheme() : opts.defaultTheme);
@@ -144,7 +150,8 @@ public class NewsletterRenderer {
         }
     }
 
-    private String rewriteLinks(String html, NewsletterDelivery d) {
+    /** Drops links with a scheme that is not allowed and, if {@code track}, sends the others through the click route. */
+    private String rewriteLinks(String html, NewsletterDelivery d, boolean track) {
         String unsub = unsubscribeUrl(d);
         String view = viewInBrowserUrl(d);
         Matcher m = ANCHOR.matcher(html);
@@ -161,7 +168,7 @@ public class NewsletterRenderer {
                 String scheme = (colon > 0 ? href.substring(0, colon) : "").toLowerCase();
                 if (!ALLOWED_SCHEMES.contains(scheme)) {
                     replacement = prefix + quote + "#" + quote;
-                } else if (scheme.equals("mailto") || scheme.equals("tel")
+                } else if (!track || scheme.equals("mailto") || scheme.equals("tel")
                         || href.startsWith(unsub) || href.startsWith(view)) {
                     replacement = m.group(0);
                 } else {

@@ -3,7 +3,13 @@ package dev.escalated.controllers.newsletter;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -25,12 +31,16 @@ import dev.escalated.repositories.ContactRepository;
 import dev.escalated.repositories.NewsletterDeliveryRepository;
 import dev.escalated.repositories.NewsletterListRepository;
 import dev.escalated.repositories.NewsletterRepository;
+import dev.escalated.repositories.NewsletterTemplateRepository;
 import dev.escalated.repositories.PermissionRepository;
 import dev.escalated.repositories.RoleRepository;
 import dev.escalated.services.PermissionSeeder;
+import dev.escalated.services.newsletter.NewsletterDispatcher;
 import dev.escalated.services.newsletter.NewsletterPlanner;
 import dev.escalated.services.newsletter.NewsletterRenderer;
 import hostapp.HostApplication;
+import jakarta.mail.Session;
+import jakarta.mail.internet.MimeMessage;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -48,12 +58,14 @@ import java.util.regex.Pattern;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.AdditionalAnswers;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.MediaType;
+import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
@@ -82,6 +94,7 @@ class NewsletterSecurityTest {
     @Autowired private NewsletterListRepository lists;
     @Autowired private NewsletterDeliveryRepository deliveries;
     @Autowired private ContactRepository contacts;
+    @Autowired private NewsletterTemplateRepository templates;
     @MockitoSpyBean private NewsletterPlanner planner;
     @Autowired private NewsletterRenderer renderer;
     @Autowired @Qualifier(EscalatedTransactionManagers.ESCALATED) private PlatformTransactionManager transactions;
@@ -248,6 +261,40 @@ class NewsletterSecurityTest {
             assertThat(deliveries.claimPending(sending, Instant.now())).isEqualTo(1);
             assertThat(deliveries.claimPending(sending, Instant.now())).isZero();
         });
+    }
+
+    @Test
+    void aMailThatWentOutStaysSentWhenALaterClaimFails() {
+        // The scheduler shares these properties: it must not take the rows first.
+        properties.getNewsletters().setEnabled(false);
+        try {
+            Long first = pendingDelivery("sending");
+            Long second = pendingDelivery("sending");
+            NewsletterDeliveryRepository failing =
+                    mock(NewsletterDeliveryRepository.class, AdditionalAnswers.delegatesTo(deliveries));
+            doReturn(List.of(deliveries.findById(first).orElseThrow(), deliveries.findById(second).orElseThrow()))
+                    .when(failing).findPendingForDispatch(any(), any());
+            doThrow(new IllegalStateException("lock timeout")).when(failing).claimPending(eq(second), any());
+            JavaMailSender mailer = mock(JavaMailSender.class);
+            when(mailer.createMimeMessage()).thenReturn(new MimeMessage((Session) null));
+            EscalatedProperties own = new EscalatedProperties();
+            own.getNewsletters().setEnabled(true);
+            NewsletterDispatcher dispatcher = new NewsletterDispatcher(
+                    own, newsletters, failing, templates, contacts, renderer, mailer, transactions);
+
+            // Also when the caller has a transaction, which is rolled back.
+            assertThatThrownBy(() -> new TransactionTemplate(transactions)
+                    .executeWithoutResult(status -> dispatcher.dispatchBatch())).hasMessage("lock timeout");
+
+            verify(mailer).send(any(MimeMessage.class));
+            NewsletterDelivery sent = deliveries.findById(first).orElseThrow();
+            assertThat(sent.getStatus()).isEqualTo("sent");
+            assertThat(newsletters.findById(sent.getNewsletterId()).orElseThrow().getSummarySent()).isEqualTo(1);
+            assertThat(deliveries.findById(second).orElseThrow().getStatus()).isEqualTo("pending");
+            deliveries.deleteAllById(List.of(first, second));
+        } finally {
+            properties.getNewsletters().setEnabled(true);
+        }
     }
 
     private Long pendingDelivery(String newsletterStatus) {

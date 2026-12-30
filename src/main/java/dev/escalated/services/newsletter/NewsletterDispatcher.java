@@ -21,12 +21,15 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 @ConditionalOnProperty(prefix = "escalated.newsletters", name = "enabled", havingValue = "true")
@@ -42,6 +45,7 @@ public class NewsletterDispatcher {
     private final ContactRepository contacts;
     private final NewsletterRenderer renderer;
     private final JavaMailSender mailSender;
+    private final TransactionTemplate transactions;
     private final Map<String, MinuteCounter> sentByMinute = new ConcurrentHashMap<>();
 
     public NewsletterDispatcher(
@@ -51,7 +55,8 @@ public class NewsletterDispatcher {
             NewsletterTemplateRepository templates,
             ContactRepository contacts,
             NewsletterRenderer renderer,
-            @Autowired(required = false) JavaMailSender mailSender) {
+            @Autowired(required = false) JavaMailSender mailSender,
+            @Qualifier(EscalatedTransactionManagers.ESCALATED) PlatformTransactionManager transactionManager) {
         this.properties = properties;
         this.newsletters = newsletters;
         this.deliveries = deliveries;
@@ -59,15 +64,21 @@ public class NewsletterDispatcher {
         this.contacts = contacts;
         this.renderer = renderer;
         this.mailSender = mailSender;
+        this.transactions = new TransactionTemplate(transactionManager);
+        this.transactions.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
-    @Transactional(transactionManager = EscalatedTransactionManagers.ESCALATED)
+    /**
+     * Mails one batch. Every claim and every outcome is committed on its own, also when the caller
+     * has a transaction: a mail cannot be rolled back, so no later error may undo what is recorded
+     * about it. When an outcome cannot be saved the run stops with that error.
+     */
     public void dispatchBatch() {
         if (!properties.getNewsletters().isEnabled()) {
             return;
         }
 
-        reclaimStuckRows();
+        transactions.executeWithoutResult(status -> reclaimStuckRows());
 
         EscalatedProperties.NewslettersProperties config = properties.getNewsletters();
         int batchSize = config.getBatchSize();
@@ -75,8 +86,7 @@ public class NewsletterDispatcher {
         int allowance = Math.max(0, rateLimit - sentThisMinute());
 
         if (allowance == 0) {
-            finalizeCompletedNewsletters();
-            checkAutoPauseAcrossActiveNewsletters();
+            finishNewsletters();
             return;
         }
 
@@ -85,21 +95,20 @@ public class NewsletterDispatcher {
                 now, PageRequest.of(0, Math.min(batchSize, allowance)));
 
         if (pending.isEmpty()) {
-            finalizeCompletedNewsletters();
-            checkAutoPauseAcrossActiveNewsletters();
+            finishNewsletters();
             return;
         }
 
         // Claimed one by one, right before mailing: another instance may have read the same rows.
         for (Long id : pending.stream().map(NewsletterDelivery::getId).toList()) {
-            if (deliveries.claimPending(id, Instant.now()) == 1) {
+            Integer claimed = transactions.execute(status -> deliveries.claimPending(id, Instant.now()));
+            if (claimed != null && claimed == 1) {
                 incrementSentThisMinute(1);
                 dispatchOne(id);
             }
         }
 
-        finalizeCompletedNewsletters();
-        checkAutoPauseAcrossActiveNewsletters();
+        finishNewsletters();
     }
 
     private void dispatchOne(Long deliveryId) {
@@ -143,29 +152,18 @@ public class NewsletterDispatcher {
                     "Message-ID",
                     "<n-" + newsletter.getId() + "-" + delivery.getTrackingToken() + "@" + host + ">");
             mailSender.send(message);
-
-            delivery.setStatus("sent");
-            delivery.setSentAt(Instant.now());
-            delivery.setClaimedAt(null);
-            delivery.setNextAttemptAt(null);
-            deliveries.save(delivery);
-            newsletter.incrementSummarySent();
-            newsletters.save(newsletter);
         } catch (Exception ex) {
             log.warn("Newsletter delivery {} failed: {}", delivery.getId(), ex.getMessage());
             short attempts = (short) (delivery.getAttemptCount() + 1);
-            delivery.setAttemptCount(attempts);
-            delivery.setClaimedAt(null);
-            if (attempts >= 3) {
-                delivery.setStatus("failed");
-                delivery.setFailureReason(ex.getMessage());
-                delivery.setNextAttemptAt(null);
-            } else {
-                delivery.setStatus("pending");
-                delivery.setNextAttemptAt(backoffDate(attempts));
-            }
-            deliveries.save(delivery);
+            boolean last = attempts >= 3;
+            transactions.executeWithoutResult(status -> deliveries.recordFailedAttempt(
+                    deliveryId, last ? "failed" : "pending", attempts,
+                    last ? ex.getMessage() : delivery.getFailureReason(), last ? null : backoffDate(attempts)));
+            return;
         }
+        // Outside the try: the mail is out, so an error from here on must not make it pending again.
+        transactions.executeWithoutResult(status -> deliveries.recordSent(deliveryId, Instant.now()));
+        transactions.executeWithoutResult(status -> newsletters.incrementSummarySent(newsletter.getId()));
     }
 
     private String formatFrom(Newsletter newsletter) throws Exception {
@@ -179,6 +177,13 @@ public class NewsletterDispatcher {
         int minutes = properties.getNewsletters().getClaimTimeoutMinutes();
         Instant cutoff = Instant.now().minusSeconds(minutes * 60L);
         deliveries.reclaimStuck(cutoff);
+    }
+
+    private void finishNewsletters() {
+        transactions.executeWithoutResult(status -> {
+            finalizeCompletedNewsletters();
+            checkAutoPauseAcrossActiveNewsletters();
+        });
     }
 
     private void finalizeCompletedNewsletters() {
