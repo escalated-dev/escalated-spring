@@ -13,6 +13,7 @@ import static dev.escalated.controllers.newsletter.NewsletterHttpSupport.require
 import static dev.escalated.controllers.newsletter.NewsletterHttpSupport.requiredString;
 
 import dev.escalated.config.EscalatedProperties;
+import dev.escalated.config.EscalatedTransactionManagers;
 import dev.escalated.models.Contact;
 import dev.escalated.models.newsletter.Newsletter;
 import dev.escalated.models.newsletter.NewsletterDelivery;
@@ -40,6 +41,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.security.core.Authentication;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -144,7 +146,7 @@ public class AdminNewsletterController {
         Newsletter newsletter = previewNewsletter(body, fromEmail);
         Contact contact = previewContact();
         NewsletterDelivery delivery = previewDelivery(newsletter, contact, "preview");
-        return ResponseEntity.ok(Map.of("html", renderer.render(delivery, newsletter, contact, null)));
+        return ResponseEntity.ok(Map.of("html", renderer.renderUntracked(delivery, newsletter, contact, null)));
     }
 
     @PostMapping("/test")
@@ -159,7 +161,7 @@ public class AdminNewsletterController {
         Contact contact = testContact(auth, form);
         NewsletterDelivery delivery = previewDelivery(newsletter, contact, randomToken());
         delivery.setTest(true);
-        String html = renderer.render(delivery, newsletter, contact, null);
+        String html = renderer.renderUntracked(delivery, newsletter, contact, null);
         MimeMessage message = mailSender.createMimeMessage();
         MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
         helper.setTo(contact.getEmail());
@@ -194,21 +196,23 @@ public class AdminNewsletterController {
     public ResponseEntity<Map<String, Object>> edit(Authentication auth, @PathVariable Long newsletterId) {
         permissions.require(auth, "newsletters.manage");
         Newsletter newsletter = findNewsletter(newsletterId);
-        if (!Set.of("draft", "scheduled").contains(newsletter.getStatus())) {
-            abort422("Only drafts and scheduled newsletters can be edited");
-        }
+        requireEditable(newsletter);
         Map<String, Object> props = new LinkedHashMap<>(composeProps());
         props.put("newsletter", newsletter);
         return ResponseEntity.ok(inertia("Escalated/Admin/Newsletters/Edit", props));
     }
 
     @PutMapping("/{newsletterId}")
+    @Transactional(transactionManager = EscalatedTransactionManagers.ESCALATED)
     public ResponseEntity<Map<String, Object>> update(
             Authentication auth, @PathVariable Long newsletterId, @RequestBody Map<String, Object> body) {
         permissions.require(auth, "newsletters.manage");
-        Newsletter newsletter = findNewsletter(newsletterId);
+        // Locked: it may be scheduled or start sending at the same moment.
+        Newsletter newsletter = newsletters.lockById(newsletterId).orElseThrow(() -> notFound(newsletterId));
+        requireEditable(newsletter);
         NewsletterForm form = validateForm(body);
-        if (Set.of("scheduled", "sending").contains(form.status())) {
+        // A scheduled newsletter goes out as it stands, so changing one is as good as sending it.
+        if ("scheduled".equals(newsletter.getStatus()) || Set.of("scheduled", "sending").contains(form.status())) {
             permissions.require(auth, "newsletters.send");
         }
         applyForm(newsletter, form);
@@ -291,8 +295,18 @@ public class AdminNewsletterController {
     }
 
     private Newsletter findNewsletter(Long id) {
-        return newsletters.findById(id).orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(
-                org.springframework.http.HttpStatus.BAD_REQUEST, "Newsletter #" + id + " not found"));
+        return newsletters.findById(id).orElseThrow(() -> notFound(id));
+    }
+
+    private static org.springframework.web.server.ResponseStatusException notFound(Long id) {
+        return new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.BAD_REQUEST, "Newsletter #" + id + " not found");
+    }
+
+    private static void requireEditable(Newsletter newsletter) {
+        if (!Set.of("draft", "scheduled").contains(newsletter.getStatus())) {
+            abort422("Only drafts and scheduled newsletters can be edited");
+        }
     }
 
     private boolean mailConfigured() {

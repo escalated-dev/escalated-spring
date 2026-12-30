@@ -3,7 +3,9 @@ package dev.escalated.config;
 import dev.escalated.repositories.ChatSessionRepository;
 import dev.escalated.security.EscalatedAuthorization;
 import dev.escalated.security.StompAuthorization;
+import dev.escalated.security.TwoFactorSession;
 import dev.escalated.services.ApiTokenService;
+import dev.escalated.services.TwoFactorService;
 import dev.escalated.widget.WidgetOrigins;
 import java.util.Map;
 import java.util.Objects;
@@ -13,6 +15,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.server.ServerHttpRequest;
 import org.springframework.http.server.ServerHttpResponse;
+import org.springframework.http.server.ServletServerHttpRequest;
 import org.springframework.messaging.simp.config.ChannelRegistration;
 import org.springframework.messaging.simp.config.MessageBrokerRegistry;
 import org.springframework.web.socket.WebSocketHandler;
@@ -46,17 +49,20 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     private final ObjectProvider<EscalatedAuthorization> authorization;
     private final ObjectProvider<ApiTokenService> tokens;
     private final ObjectProvider<ChatSessionRepository> chats;
+    private final ObjectProvider<TwoFactorService> twoFactor;
 
     public WebSocketConfig(EscalatedProperties properties,
                            ObjectProvider<WidgetOrigins> origins,
                            ObjectProvider<EscalatedAuthorization> authorization,
                            ObjectProvider<ApiTokenService> tokens,
-                           ObjectProvider<ChatSessionRepository> chats) {
+                           ObjectProvider<ChatSessionRepository> chats,
+                           ObjectProvider<TwoFactorService> twoFactor) {
         this.properties = properties;
         this.origins = origins;
         this.authorization = authorization;
         this.tokens = tokens;
         this.chats = chats;
+        this.twoFactor = twoFactor;
     }
 
     @Override
@@ -67,7 +73,7 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
     @Override
     public void configureClientInboundChannel(ChannelRegistration registration) {
-        registration.interceptors(new StompAuthorization(authorization, tokens, chats));
+        registration.interceptors(new StompAuthorization(authorization, tokens, chats, twoFactor));
     }
 
     @Override
@@ -78,8 +84,29 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
                 .toArray(String[]::new);
         registry.addEndpoint("/escalated/ws")
                 .setAllowedOriginPatterns(configured)
-                .addInterceptors(new OriginGuard(origins))
+                .addInterceptors(new OriginGuard(origins), new TwoFactorMark())
                 .withSockJS();
+    }
+
+    /** Notes on the socket whether its HTTP session has passed the two-factor challenge. */
+    static final class TwoFactorMark implements HandshakeInterceptor {
+
+        @Override
+        public boolean beforeHandshake(ServerHttpRequest request, ServerHttpResponse response,
+                                       WebSocketHandler handler, Map<String, Object> attributes) {
+            if (request instanceof ServletServerHttpRequest servlet) {
+                String user = TwoFactorSession.passedBy(servlet.getServletRequest());
+                if (user != null) {
+                    attributes.put(StompAuthorization.TWO_FACTOR_ATTRIBUTE, user);
+                }
+            }
+            return true;
+        }
+
+        @Override
+        public void afterHandshake(ServerHttpRequest request, ServerHttpResponse response,
+                                   WebSocketHandler handler, Exception exception) {
+        }
     }
 
     /** Same-origin, no Origin at all (not a browser), or an allowed widget origin. */

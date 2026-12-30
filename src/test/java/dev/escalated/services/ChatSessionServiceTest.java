@@ -98,7 +98,12 @@ class ChatSessionServiceTest {
         Ticket ticket = createMockTicket();
         when(chatSessionRepository.findById(1L)).thenReturn(Optional.of(session));
         when(ticketService.findById(1L)).thenReturn(ticket);
-        when(chatSessionRepository.save(any(ChatSession.class))).thenAnswer(i -> i.getArgument(0));
+        when(chatSessionRepository.claimWaiting(eq(1L), eq(42L), any())).thenAnswer(i -> {
+            session.setStatus("active");
+            session.setAgentId(42L);
+            session.setAcceptedAt(i.getArgument(2));
+            return 1;
+        });
 
         ChatSession accepted = chatSessionService.accept(1L, 42L);
 
@@ -113,6 +118,17 @@ class ChatSessionServiceTest {
         when(chatSessionRepository.findById(1L)).thenReturn(Optional.of(session));
 
         assertThrows(IllegalStateException.class, () -> chatSessionService.accept(1L, 42L));
+    }
+
+    @Test
+    void accept_throwsWhenAnotherAgentWasFirst() {
+        // Read as waiting, but taken by the time it is claimed.
+        ChatSession session = createMockSession("waiting");
+        when(chatSessionRepository.findById(1L)).thenReturn(Optional.of(session));
+        when(chatSessionRepository.claimWaiting(eq(1L), eq(42L), any())).thenReturn(0);
+
+        assertThrows(IllegalStateException.class, () -> chatSessionService.accept(1L, 42L));
+        org.mockito.Mockito.verifyNoInteractions(ticketService);
     }
 
     @Test

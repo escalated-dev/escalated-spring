@@ -220,13 +220,6 @@ public class AgentUiPages {
         return ticket.getTags().stream().map(dev.escalated.models.Tag::getId).toList();
     }
 
-    /** Whether the agent may apply this macro: an active macro, shared or theirs. */
-    @Transactional(transactionManager = EscalatedTransactionManagers.ESCALATED, readOnly = true)
-    public boolean macroAvailable(Long macroId, Long agentId) {
-        return agentId != null && macros.findAccessibleByAgent(agentId).stream()
-                .anyMatch(macro -> macro.getId().equals(macroId));
-    }
-
     private List<Map<String, Object>> customActions(Ticket ticket) {
         List<Map<String, Object>> list = new ArrayList<>();
         for (Map<String, Object> action : actions.forTicket()) {

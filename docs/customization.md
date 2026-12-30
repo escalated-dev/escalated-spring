@@ -126,6 +126,6 @@ Drop a `messages_{locale}.properties` file under `src/main/resources/i18n/overri
 Enable with `escalated.broadcasting.enabled=true`. Connect to `/escalated/ws` via SockJS/STOMP.
 
 - Origins: same-origin, plus the sites in `escalated.widget.allowed-origins`.
-- Staff authenticate with the host session used for the handshake, or an Escalated API token in the STOMP `CONNECT` frame (`Authorization: Bearer <token>`). Staff may subscribe to `/topic/chat-queue` and any chat topic.
+- Staff authenticate with the host session used for the handshake, or an Escalated API token in the STOMP `CONNECT` frame (`Authorization: Bearer <token>`). Staff may subscribe to `/topic/chat-queue` and any chat topic. While two-factor is on, a host session must have passed the challenge before the handshake.
 - A widget visitor may subscribe only to their own chat's `/topic/chat/{id}`, `/topic/chat/{id}/messages` and `/topic/chat/{id}/typing`, sending the chat token from `/widget/chat/start` in a `chat-token` header on `SUBSCRIBE`.
 - Clients cannot `SEND` to `/topic` or `/queue` destinations.

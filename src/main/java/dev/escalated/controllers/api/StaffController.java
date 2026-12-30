@@ -1,6 +1,5 @@
 package dev.escalated.controllers.api;
 
-import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.escalated.config.EscalatedTransactionManagers;
 import dev.escalated.models.AgentProfile;
@@ -20,9 +19,9 @@ import dev.escalated.repositories.TagRepository;
 import dev.escalated.repositories.TicketFollowerRepository;
 import dev.escalated.repositories.TicketRepository;
 import dev.escalated.security.AccessControl;
-import dev.escalated.security.RoutePermissions;
 import dev.escalated.security.TicketAccess;
 import dev.escalated.services.ExtensionService;
+import dev.escalated.services.MacroAccess;
 import dev.escalated.services.MacroService;
 import dev.escalated.services.TicketService;
 import dev.escalated.services.TicketStatuses;
@@ -69,6 +68,7 @@ public class StaffController {
     private final CannedResponseRepository canned;
     private final MacroRepository macros;
     private final MacroService actions;
+    private final MacroAccess macroAccess;
     private final TicketFollowerRepository followers;
     private final TagRepository tags;
     private final AccessControl access;
@@ -78,7 +78,8 @@ public class StaffController {
     public StaffController(TicketService tickets, TicketRepository repository, AgentProfileRepository agents,
             DepartmentRepository departments, CannedResponseRepository canned, MacroRepository macros,
             MacroService actions, TicketFollowerRepository followers, TagRepository tags, AccessControl access,
-            TicketAccess visibility, TicketStatuses statuses) {
+            TicketAccess visibility, TicketStatuses statuses, MacroAccess macroAccess) {
+        this.macroAccess = macroAccess;
         this.tickets = tickets;
         this.repository = repository;
         this.agents = agents;
@@ -468,28 +469,10 @@ public class StaffController {
                 .map(c -> Map.of("id", c.getId(), "title", c.getTitle(), "body", c.getContent())).toList()));
     }
 
-    private List<Map<String, String>> steps(Macro macro) {
-        try {
-            List<Map<String, String>> commands = JSON.readValue(macro.getActions(), new TypeReference<>() {});
-            for (var step : commands) {
-                step.put("type", switch (step.get("type")) {
-                    case "set_priority" -> "priority";
-                    case "set_status" -> "status";
-                    case "add_reply" -> "reply";
-                    case "add_internal_note" -> "note";
-                    default -> step.get("type");
-                });
-            }
-            return commands;
-        } catch (java.io.IOException | NullPointerException e) {
-            return List.of();
-        }
-    }
-
     @GetMapping("/macros")
     public ResponseEntity<?> macros(Authentication auth) {
         var list = macros.findAccessibleByAgent(owner(auth).getId()).stream().filter(Macro::isActive)
-                .map(m -> Map.of("id", m.getId(), "name", m.getName(), "order", m.getSortOrder(), "actions", steps(m))).toList();
+                .map(m -> Map.of("id", m.getId(), "name", m.getName(), "order", m.getSortOrder(), "actions", macroAccess.steps(m))).toList();
         return ResponseEntity.ok(Map.of("data", list));
     }
 
@@ -507,23 +490,14 @@ public class StaffController {
             return ResponseEntity.status(404).body(Map.of("message", "Macro not found."));
         }
         var grants = access.staffPermissions(auth);
-        var commands = steps(macro);
+        var commands = macroAccess.steps(macro);
         if (commands.isEmpty()) {
             return invalid("macro_id");
         }
         for (var step : commands) {
             String value = step.getOrDefault("value", "");
             String type = step.get("type");
-            String permission = switch (type) {
-                case "assign" -> "ticket.assign";
-                case "reply" -> "reply.create";
-                case "note" -> "reply.create_internal";
-                case "status" -> RoutePermissions.CLOSING_STATUSES.contains(value.trim().toLowerCase(Locale.ROOT))
-                        || statuses.custom(value).map(s -> "solved".equals(s.getCategory())).orElse(false)
-                        ? "ticket.close" : "ticket.edit";
-                default -> "ticket.edit";
-            };
-            if (grants != null && !grants.contains(permission)) {
+            if (grants != null && !grants.contains(macroAccess.permission(step))) {
                 return ResponseEntity.status(403).body(Map.of("message", "This action is unauthorized."));
             }
             if ("assign".equals(type) && !eligible(ticket, id(value))) {

@@ -50,7 +50,7 @@ public class NewsletterScheduler {
             List<Newsletter> due = newsletters.findByStatusAndScheduledAtLessThanEqual(
                     "scheduled", Instant.now());
             for (Newsletter newsletter : due) {
-                planner.plan(newsletter);
+                planner.planScheduled(newsletter.getId());
             }
             dispatcher.dispatchBatch();
         } catch (Exception ex) {

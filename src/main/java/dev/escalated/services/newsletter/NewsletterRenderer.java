@@ -7,6 +7,7 @@ import dev.escalated.models.newsletter.NewsletterTemplate;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
@@ -35,6 +36,14 @@ public class NewsletterRenderer {
     }
 
     public String render(NewsletterDelivery delivery, Newsletter newsletter, Contact contact, NewsletterTemplate template) {
+        String themed = renderUntracked(delivery, newsletter, contact, template);
+        if (!opts.trackingEnabled) return themed;
+        return injectPixel(rewriteLinks(themed, delivery), delivery);
+    }
+
+    /** As {@link #render}, with direct links and no pixel: for previews and test mail. */
+    public String renderUntracked(
+            NewsletterDelivery delivery, Newsletter newsletter, Contact contact, NewsletterTemplate template) {
         String bodyMd = first(newsletter.getBodyMarkdown(), template != null ? template.getBodyMarkdown() : "");
         String themeSlug = first(newsletter.getTheme(), template != null ? template.getTheme() : opts.defaultTheme);
 
@@ -51,9 +60,28 @@ public class NewsletterRenderer {
         ctx.put("brand.logo_url", n(opts.brandLogoUrl));
         ctx.put("brand.physical_address", n(opts.brandPhysicalAddress));
 
-        String themed = renderTheme(themeSlug, ctx);
-        if (!opts.trackingEnabled) return themed;
-        return injectPixel(rewriteLinks(themed, delivery), delivery);
+        return renderTheme(themeSlug, ctx);
+    }
+
+    /** Whether {@code signature} is the one {@link #render} put on the click link for {@code url}. */
+    public boolean isSignedLink(String trackingToken, String url, String signature) {
+        return opts.linkSigner != null && signature != null && !signature.isBlank()
+                && MessageDigest.isEqual(sign(trackingToken, url).getBytes(StandardCharsets.UTF_8),
+                        signature.getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** Whether the newsletter, as this contact receives it, links to {@code url}. */
+    public boolean linksTo(String url, NewsletterDelivery delivery, Newsletter newsletter, Contact contact,
+            NewsletterTemplate template) {
+        Matcher m = ANCHOR.matcher(renderUntracked(delivery, newsletter, contact, template));
+        while (m.find()) {
+            if (m.group(3).equals(url)) return true;
+        }
+        return false;
+    }
+
+    private String sign(String trackingToken, String url) {
+        return opts.linkSigner.apply(trackingToken + "|" + url);
     }
 
     public String unsubscribeUrl(NewsletterDelivery d) {
@@ -139,7 +167,8 @@ public class NewsletterRenderer {
                 } else {
                     String encoded = Base64.getUrlEncoder().withoutPadding()
                             .encodeToString(href.getBytes(StandardCharsets.UTF_8));
-                    String tracked = trimSlash(opts.baseUrl) + "/escalated/n/c/" + d.getTrackingToken() + "?u=" + encoded;
+                    String tracked = trimSlash(opts.baseUrl) + "/escalated/n/c/" + d.getTrackingToken() + "?u=" + encoded
+                            + (opts.linkSigner == null ? "" : "&amp;s=" + sign(d.getTrackingToken(), href));
                     replacement = prefix + quote + tracked + quote;
                 }
             }
@@ -170,6 +199,8 @@ public class NewsletterRenderer {
         public boolean trackingEnabled = true;
         public String themesDir = "";
         public Function<String, String> markdownToHtml;
+        /** Signs click links (URL-safe output). Without it only links found in the newsletter redirect. */
+        public Function<String, String> linkSigner;
         public String brandName = "Support";
         public String brandAccent = "#2563eb";
         public String brandLogoUrl;

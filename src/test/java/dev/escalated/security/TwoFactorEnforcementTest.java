@@ -1292,6 +1292,27 @@ class TwoFactorEnforcementTest {
     }
 
     @Test
+    void pluginEndpointsAreChallengedInTheSession() throws Exception {
+        AgentProfile admin = staff(agents, "admin", true, null);
+        String endpoint = "/escalated/api/plugins/no-such-plugin/data";
+        mvc.perform(get(endpoint).with(user(admin.getEmail()))).andExpect(status().isNotFound());
+
+        settings.set("two_factor_required", "1", "general");
+        mvc.perform(get(endpoint).with(user(admin.getEmail()))).andExpect(status().isForbidden());
+        settings.set("two_factor_required", "0", "general");
+
+        enrol(admin);
+        mvc.perform(get(endpoint).with(user(admin.getEmail())))
+                .andExpect(status().isForbidden())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$.two_factor_required").value(true));
+        mvc.perform(get(endpoint).session(passed(admin)).with(user(admin.getEmail()))).andExpect(status().isNotFound());
+
+        String token = (String) apiTokens.createToken("cli", admin.getId(), "*", null).get("plainTextToken");
+        mvc.perform(get(endpoint).header("Authorization", "Bearer " + token)).andExpect(status().isNotFound());
+    }
+
+    @Test
     void theTokenApiIsNotChallenged() throws Exception {
         AgentProfile agent = staff(agents, "agent", false, null);
         enrol(agent);

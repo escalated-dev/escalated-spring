@@ -1,7 +1,9 @@
 package dev.escalated.services.email.inbound;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -60,5 +62,26 @@ public class LocalFileAttachmentStorage implements AttachmentStorage {
             throw new RuntimeException("Cannot write file: " + full, e);
         }
         return full.toString();
+    }
+
+    /** Only files under the root: a stored path may come from elsewhere in the host. */
+    @Override
+    public boolean delete(String path) {
+        Path file;
+        try {
+            file = Path.of(path).toAbsolutePath().normalize();
+        } catch (InvalidPathException e) {
+            return false;
+        }
+        Path base = root.toAbsolutePath().normalize();
+        if (file.equals(base) || !file.startsWith(base)) {
+            return false;
+        }
+        try {
+            Files.deleteIfExists(file);
+        } catch (IOException e) {
+            throw new UncheckedIOException("Cannot delete file: " + file, e);
+        }
+        return true;
     }
 }

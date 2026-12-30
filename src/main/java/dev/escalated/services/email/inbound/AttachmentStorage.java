@@ -16,4 +16,16 @@ public interface AttachmentStorage {
      * or key.
      */
     String put(String filename, byte[] content, String contentType);
+
+    /**
+     * Delete the file at a path {@link #put} returned, for the data
+     * retention purge. Deleting a file that is already gone succeeds.
+     *
+     * @return true when the file is gone; false when this storage does not
+     *     delete files (the default) or the path is not one of its own.
+     *     Throw when the delete failed, so it is tried again on the next run
+     */
+    default boolean delete(String path) {
+        return false;
+    }
 }

@@ -1,6 +1,7 @@
 package dev.escalated.controllers;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyMap;
@@ -34,6 +35,7 @@ import dev.escalated.services.WebhookService;
 import dev.escalated.services.WorkflowEngine;
 import dev.escalated.ui.UiRoutes;
 import hostapp.HostApplication;
+import jakarta.persistence.EntityNotFoundException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -250,6 +252,35 @@ class ChatTransferTest {
     void chatTransferredIsOfferedToWebhooksAndWorkflows() {
         assertThat(EventNames.EMITTED).contains("chat.transferred");
         assertThat(WorkflowEngine.TRIGGER_EVENTS).contains("chat.transferred");
+    }
+
+    @Test
+    void aWaitingChatGoesToTheFirstAgentOnly() {
+        ChatSession waiting = waitingChat();
+
+        chats.accept(waiting.getId(), from.getId());
+        assertThatThrownBy(() -> chats.accept(waiting.getId(), to.getId())).isInstanceOf(IllegalStateException.class);
+
+        assertThat(chats.findById(waiting.getId()).getAgentId()).isEqualTo(from.getId());
+        assertThat(assignedAgentId(waiting.getTicketId())).isEqualTo(from.getId());
+    }
+
+    @Test
+    void aChatStaysWaitingWhenItsTicketCannotBeAssigned() {
+        ChatSession waiting = waitingChat();
+
+        assertThatThrownBy(() -> chats.accept(waiting.getId(), 99999999L))
+                .isInstanceOf(EntityNotFoundException.class);
+
+        assertThat(chats.findById(waiting.getId()).getStatus()).isEqualTo("waiting");
+        assertThat(chats.findById(waiting.getId()).getAgentId()).isNull();
+    }
+
+    private ChatSession waitingChat() {
+        ChatSession session = chats.startForWidget("Visitor", "visitor-" + unique + "@example.com", "Hi", null, null)
+                .session();
+        assertThat(session.getStatus()).isEqualTo("waiting");
+        return session;
     }
 
     private ResultActions transfer(Long sessionId, String body) throws Exception {

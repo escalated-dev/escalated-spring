@@ -229,20 +229,15 @@ public class ChatSessionService {
      */
     @Transactional(transactionManager = EscalatedTransactionManagers.ESCALATED)
     public ChatSession accept(Long sessionId, Long agentId) {
-        ChatSession session = findById(sessionId);
-
-        if (!"waiting".equals(session.getStatus())) {
+        findById(sessionId);
+        // One statement, so of two agents who accept at the same moment only one gets the chat.
+        if (chatSessionRepository.claimWaiting(sessionId, agentId, Instant.now()) == 0) {
             throw new IllegalStateException("Chat session is not in a waiting state.");
         }
-
-        session.setAgentId(agentId);
-        session.setStatus("active");
-        session.setAcceptedAt(Instant.now());
+        ChatSession session = findById(sessionId);
 
         Ticket ticket = ticketService.findById(session.getTicketId());
         ticketService.assign(ticket.getId(), agentId, "system");
-
-        session = chatSessionRepository.save(session);
 
         broadcast("/topic/chat/" + sessionId, session);
         announce(ChatEvent.Type.ASSIGNED, session);

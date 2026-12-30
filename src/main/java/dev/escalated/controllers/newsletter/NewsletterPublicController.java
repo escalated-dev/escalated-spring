@@ -74,8 +74,16 @@ public class NewsletterPublicController {
     }
 
     @GetMapping("/c/{token}")
-    public ResponseEntity<Void> click(@PathVariable String token, @RequestParam(name = "u", defaultValue = "") String encoded) {
+    public ResponseEntity<?> click(
+            @PathVariable String token,
+            @RequestParam(name = "u", defaultValue = "") String encoded,
+            @RequestParam(name = "s", defaultValue = "") String signature) {
         String destination = decodeTrackedUrl(encoded);
+        if (!renderer.isSignedLink(token, destination, signature) && !occursInNewsletter(token, destination)) {
+            return ResponseEntity.badRequest()
+                    .contentType(MediaType.TEXT_HTML)
+                    .body("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Link unavailable</title></head><body><p>This link is no longer available.</p></body></html>");
+        }
         tracker.recordClick(token, destination);
         return ResponseEntity.status(HttpStatus.FOUND).location(java.net.URI.create(destination)).build();
     }
@@ -117,6 +125,23 @@ public class NewsletterPublicController {
                 ? null
                 : templates.findById(newsletter.getTemplateId()).orElse(null);
         return ResponseEntity.ok(renderer.render(delivery, newsletter, contact, template));
+    }
+
+    /** For links without a valid signature: sent before links were signed, or under another key. */
+    private boolean occursInNewsletter(String token, String url) {
+        NewsletterDelivery delivery = deliveries.findByTrackingToken(token).orElse(null);
+        if (delivery == null) {
+            return false;
+        }
+        Newsletter newsletter = newsletters.findById(delivery.getNewsletterId()).orElse(null);
+        Contact contact = contacts.findById(delivery.getContactId()).orElse(null);
+        if (newsletter == null || contact == null) {
+            return false;
+        }
+        NewsletterTemplate template = newsletter.getTemplateId() == null
+                ? null
+                : templates.findById(newsletter.getTemplateId()).orElse(null);
+        return renderer.linksTo(url, delivery, newsletter, contact, template);
     }
 
     private boolean tooManyUnsubscribes(String ip) {

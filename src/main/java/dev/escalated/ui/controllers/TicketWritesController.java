@@ -1,11 +1,14 @@
 package dev.escalated.ui.controllers;
 
 import dev.escalated.models.AgentProfile;
+import dev.escalated.models.Macro;
 import dev.escalated.models.Tag;
 import dev.escalated.models.Ticket;
 import dev.escalated.models.TicketPriority;
 import dev.escalated.repositories.AgentProfileRepository;
 import dev.escalated.repositories.TagRepository;
+import dev.escalated.security.AccessControl;
+import dev.escalated.services.MacroAccess;
 import dev.escalated.services.MacroService;
 import dev.escalated.services.TicketService;
 import dev.escalated.ui.AgentUiPages;
@@ -21,6 +24,7 @@ import java.time.ZoneId;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -46,6 +50,12 @@ public abstract class TicketWritesController {
 
     @org.springframework.beans.factory.annotation.Autowired
     protected dev.escalated.services.TicketStatuses statuses;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private MacroAccess macroAccess;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private AccessControl access;
 
     protected TicketWritesController(Inertia inertia, AgentUiPages pages, TicketService tickets, MacroService macros,
                                      AgentProfileRepository agents, TagRepository tags, UiRoutes routes) {
@@ -152,8 +162,11 @@ public abstract class TicketWritesController {
                                       Authentication authentication) {
         Ticket ticket = pages.resolve(reference);
         long macroId = UiInput.of(request).requiredLong("macro_id");
-        if (!pages.macroAvailable(macroId, agentId(authentication))) {
-            throw new jakarta.persistence.EntityNotFoundException("Macro not found");
+        Long agentId = agentId(authentication);
+        Macro macro = Optional.ofNullable(agentId).flatMap(id -> macroAccess.find(macroId, id))
+                .orElseThrow(() -> new jakarta.persistence.EntityNotFoundException("Macro not found"));
+        if (!macroAccess.allows(access.enforced() ? access.permissionsOf(authentication) : null, macro)) {
+            return ResponseEntity.status(403).build();
         }
         macros.applyMacro(macroId, ticket.getId(), authentication.getName());
         return done(ticket, "Macro applied.");

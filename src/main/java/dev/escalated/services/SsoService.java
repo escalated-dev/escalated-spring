@@ -61,6 +61,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Service;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
+import org.springframework.web.util.WebUtils;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
@@ -95,6 +96,9 @@ public class SsoService {
 
     /** How long an AuthnRequest ID stays answerable, in seconds. */
     public static final long SAML_REQUEST_TTL = 600;
+
+    /** Start of the name of the cookies that tie a SAML sign-in to a browser. */
+    public static final String SAML_COOKIE_PREFIX = "escalated_sso_";
 
     static final String SAML = "urn:oasis:names:tc:SAML:2.0:assertion";
     static final String SAMLP = "urn:oasis:names:tc:SAML:2.0:protocol";
@@ -272,6 +276,23 @@ public class SsoService {
      * side and must come back as {@code InResponseTo} within {@link #SAML_REQUEST_TTL} seconds.
      */
     public String samlLoginUrl(HttpServletRequest request) {
+        return samlStart(request).url();
+    }
+
+    /** The IdP sign-in URL, and the ID of the AuthnRequest in it for {@link #samlCookie}. */
+    public record SamlStart(String url, String requestId) {
+    }
+
+    /**
+     * The cookie that marks the browser which sent the AuthnRequest {@code requestId}. One per
+     * request, so sign-ins in several tabs do not overwrite each other.
+     */
+    public static String samlCookie(String requestId) {
+        return SAML_COOKIE_PREFIX + GuestAccessKeys.sha256(requestId).substring(0, 32);
+    }
+
+    /** As {@link #samlLoginUrl}. */
+    public SamlStart samlStart(HttpServletRequest request) {
         Map<String, String> config = config();
         idpKey(config.get("sso_certificate"));
         String idpUrl = config.get("sso_login_url").trim();
@@ -300,7 +321,7 @@ public class SsoService {
         }
         deflater.end();
         String encoded = URLEncoder.encode(Base64.getEncoder().encodeToString(out.toByteArray()), StandardCharsets.UTF_8);
-        return idpUrl + (idpUrl.contains("?") ? "&" : "?") + "SAMLRequest=" + encoded;
+        return new SamlStart(idpUrl + (idpUrl.contains("?") ? "&" : "?") + "SAMLRequest=" + encoded, id);
     }
 
     public String samlMetadata(HttpServletRequest request) {
@@ -320,7 +341,7 @@ public class SsoService {
      * configured; the single assertion carries a signature by it over the whole assertion (a key in
      * KeyInfo is never trusted); Issuer is {@code sso_entity_id}; Audience names our SP entity ID;
      * Destination and the bearer Recipient are our ACS URL; the validity windows hold; InResponseTo
-     * names a pending request (or IdP-initiated sign-in is on); and the assertion ID is new.
+     * names a pending request that this browser started (or IdP-initiated sign-in is on); and the assertion ID is new.
      */
     public Identity validateSamlResponse(HttpServletRequest request, String samlResponse) {
         Map<String, String> config = config();
@@ -377,6 +398,9 @@ public class SsoService {
             inResponseTo = outer;
         }
         if (inResponseTo != null) {
+            if (WebUtils.getCookie(request, samlCookie(inResponseTo)) == null) {
+                throw new SsoException("SAML refused: this browser did not start sign-in [" + inResponseTo + "].");
+            }
             if (!messageIds.consume("saml_request", inResponseTo)) {
                 throw new SsoException("SAML refused: InResponseTo [" + inResponseTo + "] is not a pending request.");
             }

@@ -71,7 +71,7 @@ public class EscalatedSecurityConfig {
     /**
      * The access-feature filters (ADR 2026-10-29-configurable-access-features): a switched-off
      * feature's routes answer 404 before any gate; after the gates, the two-factor challenge (admin
-     * and agent pages only), then, while roles and permissions is on, each staff route's permission.
+     * and agent pages and plugin endpoints), then, while roles and permissions is on, each staff route's permission.
      */
     private HttpSecurity access(HttpSecurity http) {
         return http.addFilterBefore(accessFeaturesFilter, AuthorizationFilter.class)

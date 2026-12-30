@@ -1,0 +1,227 @@
+package dev.escalated.controllers.newsletter;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import dev.escalated.config.EscalatedProperties;
+import dev.escalated.models.AgentProfile;
+import dev.escalated.models.Contact;
+import dev.escalated.models.Role;
+import dev.escalated.models.newsletter.Newsletter;
+import dev.escalated.models.newsletter.NewsletterDelivery;
+import dev.escalated.models.newsletter.NewsletterList;
+import dev.escalated.repositories.AgentProfileRepository;
+import dev.escalated.repositories.ContactRepository;
+import dev.escalated.repositories.NewsletterDeliveryRepository;
+import dev.escalated.repositories.NewsletterListRepository;
+import dev.escalated.repositories.NewsletterRepository;
+import dev.escalated.repositories.PermissionRepository;
+import dev.escalated.repositories.RoleRepository;
+import dev.escalated.services.PermissionSeeder;
+import dev.escalated.services.newsletter.NewsletterPlanner;
+import dev.escalated.services.newsletter.NewsletterRenderer;
+import hostapp.HostApplication;
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.util.Base64;
+import java.util.HashSet;
+import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+
+/** Which newsletters may still be changed, by whom, and where click links lead. */
+@SpringBootTest(classes = HostApplication.class)
+@AutoConfigureMockMvc
+@ActiveProfiles("test")
+@TestPropertySource(properties = {"spring.mail.host=localhost", "escalated.newsletters.enabled=true"})
+class NewsletterSecurityTest {
+
+    private static final String ADMIN = "/escalated/api/admin/newsletters";
+
+    @Autowired private MockMvc mvc;
+    @Autowired private EscalatedProperties properties;
+    @Autowired private AgentProfileRepository agents;
+    @Autowired private RoleRepository roles;
+    @Autowired private PermissionRepository permissions;
+    @Autowired private PermissionSeeder seeder;
+    @Autowired private NewsletterRepository newsletters;
+    @Autowired private NewsletterListRepository lists;
+    @Autowired private NewsletterDeliveryRepository deliveries;
+    @Autowired private ContactRepository contacts;
+    @Autowired private NewsletterPlanner planner;
+    @Autowired private NewsletterRenderer renderer;
+
+    private NewsletterList list;
+    private String unique;
+
+    @BeforeEach
+    void seed() {
+        seeder.seed();
+        unique = UUID.randomUUID().toString().substring(0, 8);
+        list = new NewsletterList();
+        list.setName("Empty " + unique);
+        list.setKind("static");
+        list = lists.save(list);
+        properties.getAccess().setRolesPermissions(true);
+    }
+
+    @AfterEach
+    void switchOff() {
+        properties.getAccess().setRolesPermissions(null);
+    }
+
+    private AgentProfile admin(String... slugs) {
+        Role role = new Role();
+        role.setName("news-" + UUID.randomUUID().toString().substring(0, 8));
+        role.setPermissions(new HashSet<>());
+        for (String slug : slugs) {
+            role.getPermissions().add(permissions.findByName(slug).orElseThrow());
+        }
+        AgentProfile admin = new AgentProfile();
+        admin.setName("Admin");
+        admin.setEmail("news-" + UUID.randomUUID() + "@example.com");
+        admin.setAgent(true);
+        admin.setAdmin(true);
+        admin.setRole(roles.save(role));
+        return agents.save(admin);
+    }
+
+    private Newsletter newsletter(String status, String body) {
+        Newsletter newsletter = new Newsletter();
+        newsletter.setSubject("Original " + unique);
+        newsletter.setFromEmail("news@example.com");
+        newsletter.setTargetListId(list.getId());
+        newsletter.setTheme("default");
+        newsletter.setBodyMarkdown(body);
+        newsletter.setStatus(status);
+        newsletter.setScheduledAt("scheduled".equals(status) ? Instant.now().plusSeconds(3600) : null);
+        return newsletters.save(newsletter);
+    }
+
+    private ResultActions update(AgentProfile who, Newsletter newsletter, String status) throws Exception {
+        return mvc.perform(put(ADMIN + "/" + newsletter.getId()).with(user(who.getEmail()))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"subject\":\"Changed\",\"from_email\":\"news@example.com\",\"target_list_id\":" + list.getId()
+                        + ",\"status\":\"" + status + "\"}"));
+    }
+
+    private String subject(Newsletter newsletter) {
+        return newsletters.findById(newsletter.getId()).orElseThrow().getSubject();
+    }
+
+    @Test
+    void aNewsletterThatIsSendingOrSentCannotBeChanged() throws Exception {
+        AgentProfile sender = admin("newsletters.manage", "newsletters.send");
+        for (String status : new String[] {"sending", "sent", "paused", "failed"}) {
+            Newsletter newsletter = newsletter(status, "Hi");
+            update(sender, newsletter, "draft").andExpect(status().isUnprocessableContent());
+            update(sender, newsletter, "sending").andExpect(status().isUnprocessableContent());
+            assertThat(subject(newsletter)).startsWith("Original");
+            newsletters.delete(newsletter);
+        }
+    }
+
+    @Test
+    void changingAScheduledNewsletterNeedsTheSendPermission() throws Exception {
+        AgentProfile manager = admin("newsletters.manage");
+        Newsletter scheduled = newsletter("scheduled", "Hi");
+        update(manager, scheduled, "draft").andExpect(status().isForbidden());
+        assertThat(subject(scheduled)).startsWith("Original");
+        update(admin("newsletters.manage", "newsletters.send"), scheduled, "draft").andExpect(status().isOk());
+        assertThat(subject(scheduled)).isEqualTo("Changed");
+
+        Newsletter draft = newsletter("draft", "Hi");
+        update(manager, draft, "draft").andExpect(status().isOk());
+        assertThat(subject(draft)).isEqualTo("Changed");
+    }
+
+    @Test
+    void theSchedulerSkipsANewsletterChangedMeanwhile() {
+        Newsletter draft = newsletter("draft", "Hi");
+        draft.setScheduledAt(Instant.now().minusSeconds(60));
+        draft = newsletters.save(draft);
+        planner.planScheduled(draft.getId());
+        Newsletter later = newsletter("scheduled", "Hi");
+        planner.planScheduled(later.getId());
+        assertThat(newsletters.findById(draft.getId()).orElseThrow().getStatus()).isEqualTo("draft");
+        assertThat(newsletters.findById(later.getId()).orElseThrow().getStatus()).isEqualTo("scheduled");
+        later.setScheduledAt(Instant.now().minusSeconds(60));
+        newsletters.save(later);
+        planner.planScheduled(later.getId());
+        assertThat(newsletters.findById(later.getId()).orElseThrow().getStatus()).isEqualTo("sending");
+    }
+
+    private static String encode(String url) {
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(url.getBytes(StandardCharsets.UTF_8));
+    }
+
+    @Test
+    void clickLinksLeadOnlyWhereTheNewsletterLinks() throws Exception {
+        // The theme's own link; the plain-text body renderer makes none.
+        Newsletter newsletter = newsletter("sent", "Hi");
+        Contact contact = new Contact();
+        contact.setEmail("reader-" + unique + "@example.com");
+        contact.setName("Reader");
+        contact = contacts.save(contact);
+        NewsletterDelivery delivery = new NewsletterDelivery();
+        delivery.setNewsletterId(newsletter.getId());
+        delivery.setContactId(contact.getId());
+        delivery.setEmailAtSend(contact.getEmail());
+        delivery.setStatus("sent");
+        delivery.setTrackingToken((unique + UUID.randomUUID() + UUID.randomUUID()).replace("-", "").substring(0, 40));
+        delivery = deliveries.save(delivery);
+        String click = "/escalated/n/c/" + delivery.getTrackingToken();
+
+        NewsletterRenderer.Options options = new NewsletterRenderer.Options();
+        options.themesDir = "src/main/resources/templates/escalated/newsletter_themes";
+        options.markdownToHtml = md -> "<a href=\"https://shop.example.com/sale\">Sale</a>";
+        options.linkSigner = link -> "signed" + link.hashCode();
+        NewsletterRenderer linking = new NewsletterRenderer(options);
+        Matcher signed = Pattern.compile("\\?u=([^&\"]+)&amp;s=([^\"]+)\"")
+                .matcher(linking.render(delivery, newsletter, contact, null));
+        assertThat(signed.find()).isTrue();
+        assertThat(signed.group(1)).isEqualTo(encode("https://shop.example.com/sale"));
+        assertThat(linking.isSignedLink(delivery.getTrackingToken(), "https://shop.example.com/sale", signed.group(2))).isTrue();
+        assertThat(linking.isSignedLink("another-token", "https://shop.example.com/sale", signed.group(2))).isFalse();
+        assertThat(linking.isSignedLink(delivery.getTrackingToken(), "https://evil.example", signed.group(2))).isFalse();
+        // Mail sent before links were signed.
+        assertThat(linking.linksTo("https://shop.example.com/sale", delivery, newsletter, contact, null)).isTrue();
+        assertThat(linking.linksTo("https://evil.example", delivery, newsletter, contact, null)).isFalse();
+
+        for (String token : new String[] {click, "/escalated/n/c/unknown"}) {
+            mvc.perform(get(token).param("u", encode("https://evil.example")))
+                    .andExpect(status().isBadRequest()).andExpect(header().doesNotExist("Location"));
+            mvc.perform(get(token).param("u", encode("https://evil.example")).param("s", "00"))
+                    .andExpect(status().isBadRequest()).andExpect(header().doesNotExist("Location"));
+        }
+        // An unsigned link to the newsletter's own unsubscribe page.
+        String own = renderer.unsubscribeUrl(delivery);
+        assertThat(renderer.linksTo(own, delivery, newsletter, contact, null)).isTrue();
+        mvc.perform(get(click).param("u", encode(own)))
+                .andExpect(status().isFound()).andExpect(header().string("Location", own));
+    }
+
+    @Test
+    void aPreviewHasDirectLinks() throws Exception {
+        String html = mvc.perform(post(ADMIN + "/preview").with(user(admin("newsletters.manage").getEmail()))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"subject\":\"S\",\"body_markdown\":\"Hi\"}"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(html).contains("/escalated/n/u/").doesNotContain("/escalated/n/c/").doesNotContain("/escalated/n/o/");
+    }
+}

@@ -129,7 +129,9 @@ login and then pass a TOTP challenge before any admin or agent page.
   application instance allows 5 in any 60 seconds. A host's
   `GuestRateLimitStore` bean, when there is one, also limits all instances
   together to 5 in its one-minute window. JSON clients get
-  `403 {"two_factor_required": true}`.
+  `403 {"two_factor_required": true}`, and so do session calls to plugin
+  endpoints (`/escalated/api/plugins/**`). On the WebSocket, a session that has
+  not passed cannot subscribe or send as staff; reconnect after the challenge.
   API token requests are not challenged.
 - **Every new login is challenged.** An interactive sign-in
   (`InteractiveAuthenticationSuccessEvent`: form login, remember-me, OAuth 2
@@ -175,7 +177,12 @@ answers 404; a provider's routes answer 404 while another provider is chosen.
   be an AuthnRequest issued in the last 10 minutes (IdP-initiated responses
   only with `escalated.sso.allow-idp-initiated`); and the assertion ID is
   single-use. Issued and used IDs live in `escalated_sso_message_ids`
-  (Flyway `V27`).
+  (Flyway `V27`). A response to a request of ours signs in only the browser
+  that opened `sso/login`, known by a cookie set there for that request. The
+  IdP's cross-site POST does not carry that cookie, so the ACS first answers a
+  page that posts the response once more. Open `sso/login` on the same host
+  name as the ACS URL (`escalated.sso.base-url`). IdP-initiated responses
+  answer no request, so they are not tied to a browser.
 - **OAuth 2 / OIDC** (Nimbus OAuth 2.0 SDK): authorization code with a
   single-use `state` kept in the session and PKCE (`S256`); the code is
   exchanged at `sso_oauth_token_url` and the profile read from
