@@ -191,11 +191,7 @@ public class NewsletterDispatcher {
             long remaining = deliveries.countByNewsletterIdAndStatusIn(
                     newsletter.getId(), List.of("pending", "queued"));
             if (remaining == 0) {
-                newsletter.setStatus("sent");
-                if (newsletter.getSentAt() == null) {
-                    newsletter.setSentAt(Instant.now());
-                }
-                newsletters.save(newsletter);
+                newsletters.stopSending(newsletter.getId(), "sent", Instant.now());
             }
         }
     }
@@ -211,8 +207,7 @@ public class NewsletterDispatcher {
             }
             long bounced = sample.stream().filter(d -> "bounced".equals(d.getStatus())).count();
             if (bounced / (double) threshold >= rate) {
-                newsletter.setStatus("paused");
-                newsletters.save(newsletter);
+                newsletters.stopSending(newsletter.getId(), "paused", newsletter.getSentAt());
                 log.warn("Newsletter {} auto-paused: {}/{} bounced", newsletter.getId(), bounced, threshold);
             }
         }

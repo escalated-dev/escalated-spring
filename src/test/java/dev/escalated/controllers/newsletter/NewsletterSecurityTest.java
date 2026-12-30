@@ -264,6 +264,37 @@ class NewsletterSecurityTest {
     }
 
     @Test
+    void aMailCountedWhileTheNewsletterEndsStaysCounted() {
+        properties.getNewsletters().setEnabled(false);
+        try {
+            Long delivery = pendingDelivery("sending");
+            Long id = deliveries.findById(delivery).orElseThrow().getNewsletterId();
+            TransactionTemplate other = new TransactionTemplate(transactions);
+            other.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+            NewsletterDeliveryRepository counting =
+                    mock(NewsletterDeliveryRepository.class, AdditionalAnswers.delegatesTo(deliveries));
+            doReturn(List.of()).when(counting).findPendingForDispatch(any(), any());
+            // Another instance records the last mail after this one has read the newsletter.
+            doAnswer(call -> {
+                other.executeWithoutResult(status -> newsletters.incrementSummarySent(id));
+                return 0L;
+            }).when(counting).countByNewsletterIdAndStatusIn(eq(id), any());
+            EscalatedProperties own = new EscalatedProperties();
+            own.getNewsletters().setEnabled(true);
+            new NewsletterDispatcher(own, newsletters, counting, templates, contacts, renderer,
+                    mock(JavaMailSender.class), transactions).dispatchBatch();
+
+            Newsletter ended = newsletters.findById(id).orElseThrow();
+            assertThat(ended.getStatus()).isEqualTo("sent");
+            assertThat(ended.getSentAt()).isNotNull();
+            assertThat(ended.getSummarySent()).isEqualTo(1);
+            deliveries.deleteById(delivery);
+        } finally {
+            properties.getNewsletters().setEnabled(true);
+        }
+    }
+
+    @Test
     void aMailThatWentOutStaysSentWhenALaterClaimFails() {
         // The scheduler shares these properties: it must not take the rows first.
         properties.getNewsletters().setEnabled(false);
