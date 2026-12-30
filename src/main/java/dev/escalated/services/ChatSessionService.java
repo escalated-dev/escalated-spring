@@ -137,6 +137,13 @@ public class ChatSessionService {
                 .plus(java.time.Duration.ofMinutes(Math.max(5, Math.min(minutes, 7 * 24 * 60))));
     }
 
+    /** The chat to accept was accepted by another agent, or has ended. */
+    public static class NotWaitingException extends IllegalStateException {
+        public NotWaitingException() {
+            super("Chat session is not in a waiting state.");
+        }
+    }
+
     /** A chat started from the widget, with the token the widget uses for it. */
     public record WidgetChat(ChatSession session, String token) {
     }
@@ -229,20 +236,15 @@ public class ChatSessionService {
      */
     @Transactional(transactionManager = EscalatedTransactionManagers.ESCALATED)
     public ChatSession accept(Long sessionId, Long agentId) {
-        ChatSession session = findById(sessionId);
-
-        if (!"waiting".equals(session.getStatus())) {
-            throw new IllegalStateException("Chat session is not in a waiting state.");
+        findById(sessionId);
+        // One statement, so of two agents who accept at the same moment only one gets the chat.
+        if (chatSessionRepository.claimWaiting(sessionId, agentId, Instant.now()) == 0) {
+            throw new NotWaitingException();
         }
-
-        session.setAgentId(agentId);
-        session.setStatus("active");
-        session.setAcceptedAt(Instant.now());
+        ChatSession session = findById(sessionId);
 
         Ticket ticket = ticketService.findById(session.getTicketId());
         ticketService.assign(ticket.getId(), agentId, "system");
-
-        session = chatSessionRepository.save(session);
 
         broadcast("/topic/chat/" + sessionId, session);
         announce(ChatEvent.Type.ASSIGNED, session);
@@ -334,7 +336,15 @@ public class ChatSessionService {
                             .filter(candidate -> access == null || access.canAssign(ticket, candidate))
                             .isPresent();
             if (eligible) {
-                session = accept(sessionId, route.agentId());
+                // The transfer is already authorised, and the agent who made it may not see the new department.
+                // Written here, because the commit runs with that agent's restriction again.
+                session = access == null
+                        ? accept(sessionId, route.agentId())
+                        : access.withoutRestriction(() -> {
+                            ChatSession accepted = accept(sessionId, route.agentId());
+                            tickets.flush();
+                            return accepted;
+                        });
             }
         }
 

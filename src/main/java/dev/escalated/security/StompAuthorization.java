@@ -4,11 +4,13 @@ import dev.escalated.models.AgentProfile;
 import dev.escalated.models.ApiToken;
 import dev.escalated.repositories.ChatSessionRepository;
 import dev.escalated.services.ApiTokenService;
+import dev.escalated.services.TwoFactorService;
 import dev.escalated.services.WidgetChatTokens;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.Principal;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.springframework.beans.factory.ObjectProvider;
@@ -35,7 +37,9 @@ import org.springframework.security.core.Authentication;
  *       session login), or from an Escalated API token in a STOMP
  *       {@code Authorization: Bearer ...} header. A bad token is refused.
  *       Connecting with neither is allowed, for widget visitors.</li>
- *   <li><b>SUBSCRIBE</b>: staff (the agent gate) may subscribe to anything.
+ *   <li><b>SUBSCRIBE</b>: staff (the agent gate) may subscribe to anything,
+ *       once their session has passed the two-factor challenge when they
+ *       need one (an API token is not challenged).
  *       Anyone else only to their own chat's topics,
  *       {@code /topic/chat/{id}}, {@code .../messages} and {@code .../typing},
  *       and only by presenting that chat's widget token in a
@@ -51,18 +55,24 @@ public class StompAuthorization implements ChannelInterceptor {
     /** STOMP header a widget visitor sends the chat token in. */
     public static final String CHAT_TOKEN_HEADER = "chat-token";
 
+    /** Socket session attribute: who the HTTP session had passed the two-factor challenge for at the handshake. */
+    public static final String TWO_FACTOR_ATTRIBUTE = "escalated.two_factor.passed";
+
     private static final Pattern CHAT_TOPIC = Pattern.compile("^/topic/chat/(\\d+)(/messages|/typing)?$");
 
     private final ObjectProvider<EscalatedAuthorization> authorization;
     private final ObjectProvider<ApiTokenService> tokens;
     private final ObjectProvider<ChatSessionRepository> chats;
+    private final ObjectProvider<TwoFactorService> twoFactor;
 
     public StompAuthorization(ObjectProvider<EscalatedAuthorization> authorization,
                               ObjectProvider<ApiTokenService> tokens,
-                              ObjectProvider<ChatSessionRepository> chats) {
+                              ObjectProvider<ChatSessionRepository> chats,
+                              ObjectProvider<TwoFactorService> twoFactor) {
         this.authorization = authorization;
         this.tokens = tokens;
         this.chats = chats;
+        this.twoFactor = twoFactor;
     }
 
     @Override
@@ -81,7 +91,8 @@ public class StompAuthorization implements ChannelInterceptor {
             authorizeSubscribe(accessor);
         } else if (command == StompCommand.SEND) {
             String destination = accessor.getDestination();
-            if (destination == null || !destination.startsWith("/app/") || authentication(accessor.getUser()) == null) {
+            if (destination == null || !destination.startsWith("/app/") || authentication(accessor.getUser()) == null
+                    || twoFactorPending(accessor)) {
                 throw denied();
             }
         }
@@ -93,7 +104,7 @@ public class StompAuthorization implements ChannelInterceptor {
         if (destination == null) {
             throw denied();
         }
-        if (authorization.getObject().isAgent(authentication(accessor.getUser()))) {
+        if (authorization.getObject().isAgent(authentication(accessor.getUser())) && !twoFactorPending(accessor)) {
             return;
         }
         Matcher chat = CHAT_TOPIC.matcher(destination);
@@ -112,6 +123,24 @@ public class StompAuthorization implements ChannelInterceptor {
         if (!owns) {
             throw denied();
         }
+    }
+
+    /** Whether this is a staff session that {@link RequireTwoFactorFilter} would not let into the agent pages. */
+    private boolean twoFactorPending(StompHeaderAccessor accessor) {
+        Authentication user = authentication(accessor.getUser());
+        TwoFactorService service = twoFactor.getObject();
+        if (user == null || !service.enabled() || user.getAuthorities().stream()
+                .anyMatch(a -> EscalatedAuthorization.API_TOKEN_AUTHORITY.equals(a.getAuthority()))) {
+            return false;
+        }
+        if (!authorization.getObject().isAgent(user)) {
+            return false;
+        }
+        if (!service.confirmedFor(user.getName())) {
+            return service.required();
+        }
+        Map<String, Object> session = accessor.getSessionAttributes();
+        return session == null || !user.getName().equals(session.get(TWO_FACTOR_ATTRIBUTE));
     }
 
     /** The principal of an Escalated API token, or null when no bearer header was sent. */

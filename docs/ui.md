@@ -207,8 +207,10 @@ read them yet. Public tickets saves the guest-policy keys the widget and the JSO
 retention periods are applied daily by `RetentionScheduler` (`escalated.retention.cron`, 03:30 by
 default) through `DataRetentionService`: a closed ticket past `retention_closed_tickets` is deleted
 with every row that points at it (tickets have no soft delete here, so there is no 30-day grace
-period), attachment rows and audit logs past their periods are deleted (files stay in the
-`AttachmentStorage`, which has no delete), and so are expired guest verification codes. Every
+period), attachments and audit logs past their periods are deleted, and so are expired guest
+verification codes. An attachment's file goes with it through the host's `AttachmentStorage` bean,
+unless another attachment uses the same file. A custom storage must implement `delete(path)` for
+that; without it, or without a bean, the files stay and the run logs how many. Every
 period defaults to `never`. The database page is read-only: it describes each `DataSource` bean
 (Escalated's tables are on `escalatedDataSource` when `escalated.datasource.url` is set, else on
 `dataSource`), `pinnedByConfig` is true, and a switch is refused with an `error` flash;

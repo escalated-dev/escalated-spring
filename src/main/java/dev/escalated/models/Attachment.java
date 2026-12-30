@@ -6,6 +6,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
+import jakarta.persistence.Index;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
@@ -31,7 +32,8 @@ import jakarta.persistence.Table;
                                                 alias = "row",
                                                 table = "escalated_attachments"))))
 @Entity
-@Table(name = "escalated_attachments")
+@Table(name = "escalated_attachments",
+        indexes = @Index(name = "idx_escalated_attachments_file_path", columnList = "file_path"))
 public class Attachment extends BaseEntity {
 
     @JsonIgnore

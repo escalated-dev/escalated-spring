@@ -15,7 +15,8 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
- * The two-factor challenge between the host's login and the admin and agent pages (ADR
+ * The two-factor challenge between the host's login and the admin and agent pages and the plugin
+ * endpoints those pages call with the same session (ADR
  * 2026-10-29-configurable-access-features), Laravel's {@code RequireTwoFactor}. While two-factor is
  * on, after the gates:
  *
@@ -27,13 +28,16 @@ import org.springframework.web.filter.OncePerRequestFilter;
  * </ul>
  *
  * <p>A browser or Inertia visit is redirected (and a GET remembered, to return to); a JSON client
- * gets 403 with {@code two_factor_required: true}. API token requests are not session-based and are
+ * and every plugin endpoint call gets 403 with {@code two_factor_required: true}. API token requests are not session-based and are
  * not challenged. Runs inside Escalated's web security chain only.
  */
 public class RequireTwoFactorFilter extends OncePerRequestFilter {
 
     public static final String CHALLENGE = "/escalated/two-factor/challenge";
     public static final String ENROLMENT = "/escalated/admin/settings/two-factor";
+
+    /** Called by plugin page scripts, with the session of the admin whose browser runs them. */
+    private static final String PLUGIN_ENDPOINTS = "/escalated/api/plugins";
 
     private final TwoFactorService twoFactor;
 
@@ -45,7 +49,8 @@ public class RequireTwoFactorFilter extends OncePerRequestFilter {
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String path = path(request);
         return !(path.equals("/escalated/admin") || path.startsWith("/escalated/admin/")
-                || path.equals("/escalated/agent") || path.startsWith("/escalated/agent/"));
+                || path.equals("/escalated/agent") || path.startsWith("/escalated/agent/")
+                || isPluginEndpoint(path));
     }
 
     @Override
@@ -76,6 +81,10 @@ public class RequireTwoFactorFilter extends OncePerRequestFilter {
         chain.doFilter(request, response);
     }
 
+    private static boolean isPluginEndpoint(String path) {
+        return path.equals(PLUGIN_ENDPOINTS) || path.startsWith(PLUGIN_ENDPOINTS + "/");
+    }
+
     private static String path(HttpServletRequest request) {
         return RoutePermissions.normalize(request.getRequestURI().substring(request.getContextPath().length()));
     }
@@ -83,8 +92,8 @@ public class RequireTwoFactorFilter extends OncePerRequestFilter {
     private static void deny(HttpServletRequest request, HttpServletResponse response, String location, String message)
             throws IOException {
         String accept = request.getHeader("Accept");
-        boolean json = request.getHeader("X-Inertia") == null && accept != null
-                && accept.toLowerCase(Locale.ROOT).contains("application/json");
+        boolean json = isPluginEndpoint(path(request)) || (request.getHeader("X-Inertia") == null && accept != null
+                && accept.toLowerCase(Locale.ROOT).contains("application/json"));
         if (json) {
             response.setStatus(HttpServletResponse.SC_FORBIDDEN);
             response.setContentType(MediaType.APPLICATION_JSON_VALUE);

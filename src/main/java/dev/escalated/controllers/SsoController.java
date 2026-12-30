@@ -14,12 +14,16 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.Optional;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.authentication.event.InteractiveAuthenticationSuccessEvent;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContext;
@@ -32,6 +36,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.util.HtmlUtils;
 
 /**
  * The SSO sign-in routes (ADR 2026-10-29-configurable-access-features), all under
@@ -49,6 +54,8 @@ import org.springframework.web.bind.annotation.RequestParam;
 public class SsoController {
 
     static final String OAUTH_STATE = "escalated.sso.oauth_state";
+    /** Set on the response when a page of this site posts it (see {@link #postAgain}). */
+    static final String SAME_SITE = "same_site";
     static final String OAUTH_VERIFIER = "escalated.sso.oauth_verifier";
 
     private final SsoService sso;
@@ -71,12 +78,12 @@ public class SsoController {
     }
 
     @GetMapping("/login")
-    public ResponseEntity<?> login(HttpServletRequest request) {
+    public ResponseEntity<?> login(HttpServletRequest request, HttpServletResponse response) {
         String provider = sso.provider();
         try {
             switch (provider) {
                 case "saml":
-                    return redirect(URI.create(sso.samlLoginUrl(request)));
+                    return redirect(URI.create(sso.samlLoginUrl(request, response)));
                 case "oauth":
                     SsoService.OAuthStart start = sso.oauthStart(request);
                     HttpSession session = request.getSession(true);
@@ -103,15 +110,40 @@ public class SsoController {
 
     @PostMapping("/saml/acs")
     public ResponseEntity<?> acs(@RequestParam(name = "SAMLResponse", required = false) String samlResponse,
+                                 @RequestParam(name = SAME_SITE, required = false) String sameSite,
                                  HttpServletRequest request, HttpServletResponse response) {
         if (!"saml".equals(sso.provider())) {
             return ResponseEntity.notFound().build();
         }
+        if (sameSite == null && samlResponse != null && !samlResponse.isBlank() && !hasSamlCookie(request)) {
+            return postAgain(samlResponse);
+        }
         try {
-            return signIn(sso.validateSamlResponse(request, samlResponse), request, response);
+            Identity identity = sso.validateSamlResponse(request, samlResponse);
+            return signIn(identity, request, response);
         } catch (SsoException refused) {
             return refuse(refused);
         }
+    }
+
+    /**
+     * The IdP's cross-site POST carries no SameSite=Lax cookie. A page of this site that posts the
+     * same response once more does, and only then is the response checked.
+     */
+    private static ResponseEntity<String> postAgain(String samlResponse) {
+        return ResponseEntity.ok().contentType(new MediaType(MediaType.TEXT_HTML, StandardCharsets.UTF_8))
+                .cacheControl(CacheControl.noStore())
+                .body("<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Signing in</title></head>"
+                        + "<body onload=\"document.forms[0].submit()\"><form method=\"post\">"
+                        + "<input type=\"hidden\" name=\"" + SAME_SITE + "\" value=\"1\">"
+                        + "<input type=\"hidden\" name=\"SAMLResponse\" value=\""
+                        + HtmlUtils.htmlEscape(samlResponse, "UTF-8") + "\">"
+                        + "<button type=\"submit\">Continue</button></form></body></html>");
+    }
+
+    private static boolean hasSamlCookie(HttpServletRequest request) {
+        return request.getCookies() != null && Arrays.stream(request.getCookies())
+                .anyMatch(cookie -> cookie.getName().startsWith(SsoService.SAML_COOKIE_PREFIX));
     }
 
     @GetMapping("/oauth/callback")
@@ -174,6 +206,13 @@ public class SsoController {
         }
         syncRole(user.getName(), identity.role());
 
+        Authentication previous = SecurityContextHolder.getContext().getAuthentication();
+        HttpSession open = request.getSession(false);
+        if (open != null && previous != null && !(previous instanceof AnonymousAuthenticationToken)
+                && !user.getName().equals(previous.getName())) {
+            // Nothing of the previous account may carry over.
+            open.invalidate();
+        }
         request.getSession(true);
         request.changeSessionId();
         SecurityContext context = SecurityContextHolder.createEmptyContext();

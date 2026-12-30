@@ -1,5 +1,6 @@
 package dev.escalated.config;
 
+import dev.escalated.services.GuestAccessKeys;
 import dev.escalated.services.newsletter.NewsletterRenderer;
 import java.nio.file.Path;
 import org.springframework.beans.factory.annotation.Value;
@@ -16,6 +17,7 @@ public class NewsletterConfiguration {
     public NewsletterRenderer newsletterRenderer(
             EscalatedProperties properties,
             ResourceLoader resourceLoader,
+            GuestAccessKeys keys,
             @Value("${spring.application.name:Support}") String appName) {
         EscalatedProperties.NewslettersProperties newsletters = properties.getNewsletters();
         NewsletterRenderer.Options opts = new NewsletterRenderer.Options();
@@ -26,6 +28,7 @@ public class NewsletterConfiguration {
         opts.brandLogoUrl = newsletters.getBrandLogoUrl();
         opts.brandPhysicalAddress = newsletters.getBrandPhysicalAddress();
         opts.brandName = appName;
+        opts.linkSigner = link -> keys.digest("newsletter-click", link);
 
         String configured = newsletters.getThemesDir();
         if (configured != null && !configured.isBlank()) {

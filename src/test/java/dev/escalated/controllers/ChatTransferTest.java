@@ -1,6 +1,7 @@
 package dev.escalated.controllers;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyMap;
@@ -11,10 +12,12 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import dev.escalated.config.EscalatedProperties;
 import dev.escalated.config.EscalatedTransactionManagers;
 import dev.escalated.events.EventNames;
 import dev.escalated.models.AgentProfile;
@@ -34,6 +37,7 @@ import dev.escalated.services.WebhookService;
 import dev.escalated.services.WorkflowEngine;
 import dev.escalated.ui.UiRoutes;
 import hostapp.HostApplication;
+import jakarta.persistence.EntityNotFoundException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -73,6 +77,7 @@ class ChatTransferTest {
     private static final long WAIT_MS = 10_000;
 
     @Autowired private MockMvc mockMvc;
+    @Autowired private EscalatedProperties properties;
     @Autowired private ChatSessionService chats;
     @Autowired private AgentProfileRepository agents;
     @Autowired private DepartmentRepository departments;
@@ -88,6 +93,7 @@ class ChatTransferTest {
     @MockitoBean private WebhookService webhookService;
 
     private String unique;
+    private String visibility;
     private AgentProfile from;
     private AgentProfile to;
     private final List<Long> createdRules = new ArrayList<>();
@@ -95,6 +101,7 @@ class ChatTransferTest {
 
     @BeforeEach
     void seed() {
+        visibility = properties.getVisibility();
         unique = UUID.randomUUID().toString().substring(0, 8);
         from = staff("From " + unique, true, false);
         to = staff("To " + unique, true, false);
@@ -102,6 +109,7 @@ class ChatTransferTest {
 
     @AfterEach
     void cleanUp() {
+        properties.setVisibility(visibility);
         // Routing rules and workflows are global: leaving them would route or
         // tag other tests' chats.
         await().pollDelay(Duration.ofMillis(300)).atMost(Duration.ofSeconds(10)).until(() -> true);
@@ -250,6 +258,94 @@ class ChatTransferTest {
     void chatTransferredIsOfferedToWebhooksAndWorkflows() {
         assertThat(EventNames.EMITTED).contains("chat.transferred");
         assertThat(WorkflowEngine.TRIGGER_EVENTS).contains("chat.transferred");
+    }
+
+    @Test
+    void aWaitingChatGoesToTheFirstAgentOnly() throws Exception {
+        ChatSession waiting = waitingChat();
+
+        mockMvc.perform(post("/escalated/api/agent/chat/{id}/accept", waiting.getId()).with(user(from.getEmail())))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/escalated/api/agent/chat/{id}/accept", waiting.getId()).with(user(to.getEmail())))
+                .andExpect(status().isConflict());
+
+        assertThat(chats.findById(waiting.getId()).getAgentId()).isEqualTo(from.getId());
+        assertThat(assignedAgentId(waiting.getTicketId())).isEqualTo(from.getId());
+    }
+
+    @Test
+    void aChatStaysWaitingWhenItsTicketCannotBeAssigned() {
+        ChatSession waiting = waitingChat();
+
+        assertThatThrownBy(() -> chats.accept(waiting.getId(), 99999999L))
+                .isInstanceOf(EntityNotFoundException.class);
+
+        assertThat(chats.findById(waiting.getId()).getStatus()).isEqualTo("waiting");
+        assertThat(chats.findById(waiting.getId()).getAgentId()).isNull();
+    }
+
+    @Test
+    void routingPicksAnAgentInADepartmentTheTransferringAgentCannotSee() throws Exception {
+        Department billing = department();
+        ChatSession session = activeChat();
+        inDepartment(from, department());
+        inDepartment(to, billing);
+        ChatRoutingRule rule = new ChatRoutingRule();
+        rule.setName("Billing " + unique);
+        rule.setDepartmentId(billing.getId());
+        rule.setAgentId(to.getId());
+        rule.setActive(true);
+        createdRules.add(routingRules.save(rule).getId());
+        moveTicket(session.getTicketId(), from.getDepartment());
+        properties.setVisibility("department");
+
+        transfer(session.getId(), "{\"department_id\":" + billing.getId() + "}").andExpect(status().isOk());
+
+        ChatSession fresh = chats.findById(session.getId());
+        assertThat(fresh.getStatus()).isEqualTo("active");
+        assertThat(fresh.getAgentId()).isEqualTo(to.getId());
+        assertThat(departmentId(session.getTicketId())).isEqualTo(billing.getId());
+        assertThat(assignedAgentId(session.getTicketId())).isEqualTo(to.getId());
+        // The transferring agent no longer sees the chat.
+        mockMvc.perform(get("/escalated/api/agent/chat/{id}", session.getId()).with(user(from.getEmail())))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void anAgentCannotAcceptAChatOfADepartmentTheyCannotSee() throws Exception {
+        Department billing = department();
+        ChatSession waiting = waitingChat();
+        inDepartment(from, department());
+        inDepartment(to, billing);
+        moveTicket(waiting.getTicketId(), billing);
+        properties.setVisibility("department");
+
+        mockMvc.perform(post("/escalated/api/agent/chat/{id}/accept", waiting.getId()).with(user(from.getEmail())))
+                .andExpect(status().isNotFound());
+        assertThat(chats.findById(waiting.getId()).getStatus()).isEqualTo("waiting");
+        assertThat(assignedAgentId(waiting.getTicketId())).isNull();
+
+        mockMvc.perform(post("/escalated/api/agent/chat/{id}/accept", waiting.getId()).with(user(to.getEmail())))
+                .andExpect(status().isOk());
+    }
+
+    private void inDepartment(AgentProfile agent, Department department) {
+        agent.setDepartment(department);
+        agents.save(agent);
+    }
+
+    private void moveTicket(Long ticketId, Department department) {
+        inTransaction(() -> {
+            tickets.findById(ticketId).orElseThrow().setDepartment(department);
+            return null;
+        });
+    }
+
+    private ChatSession waitingChat() {
+        ChatSession session = chats.startForWidget("Visitor", "visitor-" + unique + "@example.com", "Hi", null, null)
+                .session();
+        assertThat(session.getStatus()).isEqualTo("waiting");
+        return session;
     }
 
     private ResultActions transfer(Long sessionId, String body) throws Exception {

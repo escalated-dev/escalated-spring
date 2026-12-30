@@ -29,6 +29,12 @@ public class TwoFactorSession {
         return session != null && user != null && user.equals(session.getAttribute(PASSED));
     }
 
+    /** The principal name this session passed the challenge for, or null. */
+    public static String passedBy(HttpServletRequest request) {
+        HttpSession session = request.getSession(false);
+        return session != null && session.getAttribute(PASSED) instanceof String user ? user : null;
+    }
+
     /** Marks the session as passed for {@code user}, under a new session ID. */
     public static void markPassed(HttpServletRequest request, String user) {
         request.getSession(true);

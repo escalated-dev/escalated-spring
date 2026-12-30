@@ -4,7 +4,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -23,6 +27,8 @@ import dev.escalated.repositories.NewsletterListMemberRepository;
 import dev.escalated.repositories.NewsletterListRepository;
 import dev.escalated.repositories.NewsletterRepository;
 import dev.escalated.repositories.NewsletterTemplateRepository;
+import jakarta.mail.Session;
+import jakarta.mail.internet.MimeMessage;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -30,6 +36,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
@@ -37,6 +44,7 @@ import org.mockito.quality.Strictness;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.transaction.PlatformTransactionManager;
 
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
@@ -81,7 +89,8 @@ class NewsletterEngineServiceTest {
                 templateRepository,
                 contactRepository,
                 renderer,
-                mailSender);
+                mailSender,
+                mock(PlatformTransactionManager.class));
     }
 
     @Test
@@ -181,6 +190,62 @@ class NewsletterEngineServiceTest {
         dispatcher.dispatchBatch();
 
         verify(deliveryRepository, never()).findPendingForDispatch(any(), any(Pageable.class));
+    }
+
+    @Test
+    void dispatcher_sendsOnlyTheDeliveriesItClaimed() {
+        Newsletter newsletter = new Newsletter();
+        newsletter.setId(1L);
+        newsletter.setStatus("sending");
+        newsletter.setSubject("Hi");
+        newsletter.setFromEmail("news@example.com");
+        newsletter.setTheme("default");
+        newsletter.setBodyMarkdown("Hi");
+        NewsletterDelivery taken = delivery("taken", "pending");
+        taken.setId(10L);
+        NewsletterDelivery own = delivery("own", "pending");
+        own.setId(11L);
+        NewsletterDelivery next = delivery("next", "pending");
+        next.setId(12L);
+        when(deliveryRepository.findPendingForDispatch(any(), any())).thenReturn(List.of(taken, own, next));
+        when(deliveryRepository.claimPending(eq(12L), any())).thenReturn(1);
+        when(deliveryRepository.findById(12L)).thenReturn(Optional.of(next));
+        when(deliveryRepository.claimPending(eq(10L), any())).thenReturn(0);
+        when(deliveryRepository.claimPending(eq(11L), any())).thenReturn(1);
+        when(deliveryRepository.findById(10L)).thenReturn(Optional.of(taken));
+        when(deliveryRepository.findById(11L)).thenReturn(Optional.of(own));
+        when(newsletterRepository.findById(1L)).thenReturn(Optional.of(newsletter));
+        when(contactRepository.findById(1L)).thenReturn(Optional.of(contact(own)));
+        when(mailSender.createMimeMessage()).thenReturn(new MimeMessage((Session) null));
+
+        dispatcher.dispatchBatch();
+
+        verify(mailSender, times(2)).send(any(MimeMessage.class));
+        // Each is claimed right before it is mailed.
+        InOrder order = inOrder(deliveryRepository, mailSender);
+        order.verify(deliveryRepository).claimPending(eq(11L), any());
+        order.verify(mailSender).send(any(MimeMessage.class));
+        order.verify(deliveryRepository).claimPending(eq(12L), any());
+        order.verify(mailSender).send(any(MimeMessage.class));
+        verify(deliveryRepository).recordSent(eq(11L), any());
+        verify(deliveryRepository, never()).recordSent(eq(10L), any());
+    }
+
+    @Test
+    void renderer_dropsTheSameLinksWithoutTracking() {
+        NewsletterRenderer.Options options = new NewsletterRenderer.Options();
+        options.themesDir = "src/main/resources/templates/escalated/newsletter_themes";
+        options.markdownToHtml = md -> "<a href=\"ftp://files.example.com/a\">A</a><a href=\"https://example.com/b\">B</a>";
+        Newsletter newsletter = new Newsletter();
+        newsletter.setTheme("default");
+        newsletter.setBodyMarkdown("Hi");
+        NewsletterDelivery delivery = delivery("token", "pending");
+
+        String html = new NewsletterRenderer(options).renderUntracked(delivery, newsletter, contact(delivery), null);
+
+        assertTrue(html.contains("<a href=\"#\">A</a><a href=\"https://example.com/b\">B</a>"));
+        assertFalse(html.contains("ftp://"));
+        assertFalse(html.contains("/escalated/n/c/"));
     }
 
     @Test

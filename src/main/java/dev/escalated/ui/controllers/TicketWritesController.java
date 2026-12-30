@@ -6,6 +6,8 @@ import dev.escalated.models.Ticket;
 import dev.escalated.models.TicketPriority;
 import dev.escalated.repositories.AgentProfileRepository;
 import dev.escalated.repositories.TagRepository;
+import dev.escalated.security.AccessControl;
+import dev.escalated.services.MacroAccess;
 import dev.escalated.services.MacroService;
 import dev.escalated.services.TicketService;
 import dev.escalated.ui.AgentUiPages;
@@ -46,6 +48,12 @@ public abstract class TicketWritesController {
 
     @org.springframework.beans.factory.annotation.Autowired
     protected dev.escalated.services.TicketStatuses statuses;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private MacroAccess macroAccess;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private AccessControl access;
 
     protected TicketWritesController(Inertia inertia, AgentUiPages pages, TicketService tickets, MacroService macros,
                                      AgentProfileRepository agents, TagRepository tags, UiRoutes routes) {
@@ -152,10 +160,14 @@ public abstract class TicketWritesController {
                                       Authentication authentication) {
         Ticket ticket = pages.resolve(reference);
         long macroId = UiInput.of(request).requiredLong("macro_id");
-        if (!pages.macroAvailable(macroId, agentId(authentication))) {
+        Long agentId = agentId(authentication);
+        if (agentId == null) {
             throw new jakarta.persistence.EntityNotFoundException("Macro not found");
         }
-        macros.applyMacro(macroId, ticket.getId(), authentication.getName());
+        if (!macroAccess.apply(macroId, agentId, access.enforced() ? access.permissionsOf(authentication) : null,
+                ticket.getId(), authentication.getName())) {
+            return ResponseEntity.status(403).build();
+        }
         return done(ticket, "Macro applied.");
     }
 

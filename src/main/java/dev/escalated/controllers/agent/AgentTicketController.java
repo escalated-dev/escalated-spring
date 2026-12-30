@@ -8,7 +8,8 @@ import dev.escalated.models.Reply;
 import dev.escalated.models.Ticket;
 import dev.escalated.models.TicketStatus;
 import dev.escalated.repositories.AgentProfileRepository;
-import dev.escalated.services.MacroService;
+import dev.escalated.security.AccessControl;
+import dev.escalated.services.MacroAccess;
 import dev.escalated.services.SideConversationService;
 import dev.escalated.services.TicketActionRegistry;
 import dev.escalated.services.TicketCustomFieldValues;
@@ -38,26 +39,29 @@ import java.util.Map;
 public class AgentTicketController {
 
     private final TicketService ticketService;
-    private final MacroService macroService;
     private final SideConversationService sideConversationService;
     private final TicketLinkService ticketLinkService;
     private final TicketActionRegistry ticketActionRegistry;
     private final ApplicationEventPublisher eventPublisher;
     private final AgentProfileRepository agents;
     private final TicketCustomFieldValues customFields;
+    private final MacroAccess macroAccess;
+    private final AccessControl access;
 
     public AgentTicketController(TicketService ticketService,
-                                 MacroService macroService,
                                  SideConversationService sideConversationService,
                                  TicketLinkService ticketLinkService,
                                  TicketActionRegistry ticketActionRegistry,
                                  ApplicationEventPublisher eventPublisher,
                                  AgentProfileRepository agents,
-                                 TicketCustomFieldValues customFields) {
+                                 TicketCustomFieldValues customFields,
+                                 MacroAccess macroAccess,
+                                 AccessControl access) {
+        this.macroAccess = macroAccess;
+        this.access = access;
         this.agents = agents;
         this.customFields = customFields;
         this.ticketService = ticketService;
-        this.macroService = macroService;
         this.sideConversationService = sideConversationService;
         this.ticketLinkService = ticketLinkService;
         this.ticketActionRegistry = ticketActionRegistry;
@@ -180,8 +184,10 @@ public class AgentTicketController {
             @PathVariable Long id,
             @PathVariable Long macroId,
             Authentication authentication) {
-        macroService.applyMacro(macroId, id, authentication.getName());
-        return ResponseEntity.ok().build();
+        Long agentId = agents.findByEmail(authentication.getName()).map(AgentProfile::getId).orElse(null);
+        boolean applied = macroAccess.apply(macroId, agentId, access.staffPermissions(authentication), id,
+                authentication.getName());
+        return ResponseEntity.status(applied ? 200 : 403).build();
     }
 
     @PostMapping("/{id}/side-conversations")

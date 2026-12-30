@@ -10,6 +10,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -66,6 +67,7 @@ class RolesPermissionsEnforcementTest {
     @Autowired private PermissionSeeder seeder;
     @Autowired private TicketService tickets;
     @Autowired private ApiTokenService apiTokens;
+    @Autowired private dev.escalated.services.MacroService macros;
     @Autowired private SettingsService settings;
     @Autowired
     @org.springframework.beans.factory.annotation.Qualifier("requestMappingHandlerMapping")
@@ -208,6 +210,67 @@ class RolesPermissionsEnforcementTest {
                 .andExpect(status().isForbidden());
         mvc.perform(page(post("/escalated/admin/tickets/bulk"), editor,
                 ids + "\"action\":\"status\",\"value\":\"in_progress\"}")).andExpect(status().isSeeOther());
+    }
+
+    @Test
+    void anAdminCannotIssueATokenForSomeoneWithMorePermissions() throws Exception {
+        Role tokenRole = role(roles, permissions, "api_token.manage", "ticket.view");
+        AgentProfile maker = staff(agents, "maker", true, tokenRole);
+        AgentProfile full = staff(agents, "full", true, adminRole);
+        String tokens = "/escalated/api/admin/tokens";
+        mvc.perform(api(post(tokens), maker, "{\"name\":\"t\",\"agent_id\":" + full.getId() + "}"))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$.errors.agent_id[0]").value("This user has permissions you do not have."));
+        mvc.perform(api(post(tokens), maker, "{\"name\":\"t\",\"agent_id\":" + maker.getId() + "}"))
+                .andExpect(status().isCreated());
+        mvc.perform(api(post(tokens), full, "{\"name\":\"t\",\"agent_id\":" + maker.getId() + "}"))
+                .andExpect(status().isCreated());
+
+        // Adding abilities to a fuller admin's token is refused too; a rename or fewer abilities is not.
+        dev.escalated.models.ApiToken token = (dev.escalated.models.ApiToken)
+                apiTokens.createToken("cli", full.getId(), "agent", null).get("token");
+        mvc.perform(api(put(tokens + "/" + token.getId()), maker, "{\"abilities\":[\"agent\",\"admin\"]}"))
+                .andExpect(status().isUnprocessableContent());
+        mvc.perform(api(put(tokens + "/" + token.getId()), maker, "{\"name\":\"renamed\",\"abilities\":[\"agent\"]}"))
+                .andExpect(status().isOk());
+        mvc.perform(api(put(tokens + "/" + token.getId()), full, "{\"abilities\":[\"admin\"]}"))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void aMacroNeedsThePermissionOfEachStepAndAPrivateOneItsOwner() throws Exception {
+        AgentProfile editor = staff(agents, "macro", true,
+                role(roles, permissions, "ticket.view", "ticket.edit", "macro.view"));
+        AgentProfile full = staff(agents, "full", true, adminRole);
+        Long assign = macros.create("Assign", null,
+                "[{\"type\":\"priority\",\"value\":\"low\"},{\"type\":\"assign\",\"value\":\"" + editor.getId() + "\"}]",
+                true, full.getId()).getId();
+        Long priority = macros.create("Priority", null, "[{\"type\":\"set_priority\",\"value\":\"low\"}]",
+                true, full.getId()).getId();
+        Long hidden = macros.create("Private", null, "[{\"type\":\"priority\",\"value\":\"urgent\"}]",
+                false, full.getId()).getId();
+        String json = "/escalated/api/agent/tickets/" + ticket.getId() + "/macro/";
+        for (String page : List.of(agentTicket() + "/macro", "/escalated/admin/tickets/" + ticket.getTicketNumber() + "/macro")) {
+            mvc.perform(page(post(page), editor, "{\"macro_id\":" + assign + "}")).andExpect(status().isForbidden());
+            mvc.perform(page(post(page), editor, "{\"macro_id\":" + hidden + "}")).andExpect(status().isNotFound());
+        }
+        mvc.perform(api(post(json + assign), editor, "{}")).andExpect(status().isForbidden());
+        mvc.perform(api(post(json + hidden), editor, "{}")).andExpect(status().isNotFound());
+        assertThat(tickets.findById(ticket.getId()).getPriority()).isEqualTo(TicketPriority.HIGH);
+
+        mvc.perform(api(post(json + priority), editor, "{}")).andExpect(status().isOk());
+        assertThat(tickets.findById(ticket.getId()).getPriority()).isEqualTo(TicketPriority.LOW);
+        mvc.perform(api(post(json + hidden), full, "{}")).andExpect(status().isOk());
+        mvc.perform(page(post(agentTicket() + "/macro"), editor, "{\"macro_id\":" + priority + "}"))
+                .andExpect(status().isSeeOther());
+        mvc.perform(page(post(agentTicket() + "/macro"), full, "{\"macro_id\":" + assign + "}"))
+                .andExpect(status().isSeeOther());
+
+        // With roles off, the steps are not checked, but a private macro stays its owner's.
+        properties.getAccess().setRolesPermissions(null);
+        mvc.perform(api(post(json + assign), editor, "{}")).andExpect(status().isOk());
+        mvc.perform(api(post(json + hidden), editor, "{}")).andExpect(status().isNotFound());
     }
 
     @Test

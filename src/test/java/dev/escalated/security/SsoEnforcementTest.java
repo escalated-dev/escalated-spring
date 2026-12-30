@@ -27,6 +27,7 @@ import dev.escalated.services.PermissionSeeder;
 import dev.escalated.services.SettingsService;
 import dev.escalated.services.SsoService;
 import hostapp.HostApplication;
+import jakarta.servlet.http.Cookie;
 import java.net.InetSocketAddress;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
@@ -49,6 +50,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.core.userdetails.User;
 import org.springframework.security.core.userdetails.UserDetailsService;
@@ -82,6 +85,7 @@ class SsoEnforcementTest {
     @Autowired private MockMvc mvc;
     @Autowired private EscalatedProperties properties;
     @Autowired private SettingsService settings;
+    @Autowired private SsoService sso;
     @Autowired private AgentProfileRepository agents;
     @Autowired private RoleRepository roles;
     @Autowired private PermissionSeeder seeder;
@@ -129,8 +133,12 @@ class SsoEnforcementTest {
                 "sso_certificate", SamlIdp.certificate("idp")));
     }
 
+    /** The browser that opened the last {@link #pending} sign-in: its cookies. */
+    private Cookie[] browser = {};
+
     private SamlIdp.Response pending() throws Exception {
         MvcResult login = mvc.perform(get("/escalated/sso/login")).andExpect(status().isFound()).andReturn();
+        browser = login.getResponse().getCookies();
         String location = login.getResponse().getHeader("Location");
         assertThat(location).startsWith("https://idp.example.com/sso?SAMLRequest=");
         SamlIdp.Response response = new SamlIdp.Response();
@@ -142,8 +150,11 @@ class SsoEnforcementTest {
         return response;
     }
 
+    /** The response as the browser posts it from our own page. */
     private MvcResult acs(MockHttpSession session, String encoded) throws Exception {
         return mvc.perform(post("/escalated/sso/saml/acs").session(session)
+                .cookie(browser.length == 0 ? new Cookie[] {new Cookie("other", "1")} : browser)
+                .param("same_site", "1")
                 .contentType(MediaType.APPLICATION_FORM_URLENCODED).param("SAMLResponse", encoded)).andReturn();
     }
 
@@ -159,6 +170,47 @@ class SsoEnforcementTest {
         String metadata = mvc.perform(get("/escalated/sso/saml/metadata")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         assertThat(metadata).contains("entityID=\"" + SP + "\"").contains("Location=\"" + ACS + "\"");
+    }
+
+    @Test
+    void aHostThatStartsSamlItselfGetsTheBrowserCookieOnItsResponse() throws Exception {
+        saml();
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        assertThat(sso.samlLoginUrl(new MockHttpServletRequest(), response)).contains("SAMLRequest=");
+        assertThat(response.getHeader("Set-Cookie")).startsWith(SsoService.SAML_COOKIE_PREFIX)
+                .contains("HttpOnly").contains("SameSite=Lax");
+    }
+
+    @Test
+    void samlSignsInOnlyTheBrowserThatStarted() throws Exception {
+        saml();
+        String encoded = pending().encoded();
+        Cookie cookie = browser[0];
+        assertThat(cookie.isHttpOnly()).isTrue();
+        assertThat(cookie.getAttribute("SameSite")).isEqualTo("Lax");
+
+        // The IdP's cross-site POST comes without cookies: our page posts the response once more.
+        MvcResult first = mvc.perform(post("/escalated/sso/saml/acs").param("SAMLResponse", encoded))
+                .andExpect(status().isOk()).andReturn();
+        String page = first.getResponse().getContentAsString();
+        assertThat(page).contains("name=\"same_site\"").contains("method=\"post\"");
+        assertThat(first.getRequest().getSession(false)).isNull();
+        assertThat(mvc.perform(post("/escalated/sso/saml/acs").param("SAMLResponse", "\"><script>x</script>"))
+                .andReturn().getResponse().getContentAsString()).doesNotContain("<script>");
+
+        // Another browser: with no cookie, or only that of a sign-in of its own.
+        MockHttpSession victim = new MockHttpSession();
+        mvc.perform(post("/escalated/sso/saml/acs").session(victim).param("same_site", "1").param("SAMLResponse", encoded))
+                .andExpect(status().isForbidden());
+        pending();
+        assertThat(acs(victim, encoded).getResponse().getStatus()).isEqualTo(403);
+        assertThat(signedIn(victim)).isFalse();
+
+        // Those tries did not use the request up. An IdP on the same site sends the cookie at once.
+        MockHttpSession session = new MockHttpSession();
+        mvc.perform(post("/escalated/sso/saml/acs").session(session).cookie(cookie).param("SAMLResponse", encoded))
+                .andExpect(status().isFound());
+        assertThat(signedIn(session)).isTrue();
     }
 
     private void refusedSaml(Consumer<SamlIdp.Response> change) throws Exception {

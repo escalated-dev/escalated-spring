@@ -10,6 +10,7 @@ import dev.escalated.repositories.NewsletterDeliveryRepository;
 import dev.escalated.repositories.NewsletterListRepository;
 import dev.escalated.repositories.NewsletterRepository;
 import java.security.SecureRandom;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -45,6 +46,15 @@ public class NewsletterPlanner {
         this.lists = lists;
         this.deliveries = deliveries;
         this.contacts = contacts;
+    }
+
+    /** Starts a due newsletter as it stands now, unless it was changed or started since it was found. */
+    @Transactional(transactionManager = EscalatedTransactionManagers.ESCALATED)
+    public void planScheduled(Long newsletterId) {
+        newsletters.lockById(newsletterId)
+                .filter(n -> "scheduled".equals(n.getStatus()) && n.getScheduledAt() != null
+                        && !n.getScheduledAt().isAfter(Instant.now()))
+                .ifPresent(this::plan);
     }
 
     @Transactional(transactionManager = EscalatedTransactionManagers.ESCALATED)

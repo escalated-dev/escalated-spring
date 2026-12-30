@@ -3,8 +3,10 @@ package dev.escalated.services;
 import dev.escalated.config.EscalatedTransactionManagers;
 import dev.escalated.models.AgentProfile;
 import dev.escalated.models.ApiToken;
+import dev.escalated.models.Permission;
 import dev.escalated.repositories.AgentProfileRepository;
 import dev.escalated.repositories.ApiTokenRepository;
+import dev.escalated.security.AccessControl;
 import dev.escalated.security.EscalatedAuthorization;
 import jakarta.persistence.EntityNotFoundException;
 import java.time.Duration;
@@ -13,6 +15,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -20,7 +24,8 @@ import org.springframework.transaction.annotation.Transactional;
  * Admin management of API tokens, as in Laravel's {@code ApiTokenController}:
  * list, issue (the plain-text token is answered once), rename or change
  * abilities, revoke. Abilities are {@code agent}, {@code admin} and
- * {@code *}; the token's owner must still pass the matching gate.
+ * {@code *}; the token's owner must still pass the matching gate, and may not
+ * have permissions the admin who issues it lacks.
  */
 @Service
 public class ApiTokenAdminService {
@@ -28,9 +33,11 @@ public class ApiTokenAdminService {
     private final ApiTokenService tokens;
     private final ApiTokenRepository repository;
     private final AgentProfileRepository agents;
+    private final AccessControl access;
 
     public ApiTokenAdminService(ApiTokenService tokens, ApiTokenRepository repository,
-                                AgentProfileRepository agents) {
+                                AgentProfileRepository agents, AccessControl access) {
+        this.access = access;
         this.tokens = tokens;
         this.repository = repository;
         this.agents = agents;
@@ -64,6 +71,8 @@ public class ApiTokenAdminService {
             agent = agents.findById(agentId).orElse(null);
             if (agent == null || !agent.isActive() || !(agent.isAgent() || agent.isAdmin())) {
                 errors.put("agent_id", List.of("The selected agent is invalid."));
+            } else if (!mayActAs(agent)) {
+                errors.put("agent_id", List.of("This user has permissions you do not have."));
             }
         }
         List<String> abilities = abilities(input.containsKey("abilities") ? input.get("abilities") : List.of("*"),
@@ -97,6 +106,13 @@ public class ApiTokenAdminService {
         Map<String, List<String>> errors = new LinkedHashMap<>();
         String name = input.containsKey("name") ? name(input.get("name"), true, errors) : null;
         List<String> abilities = input.containsKey("abilities") ? abilities(input.get("abilities"), errors) : null;
+        // Adding abilities is as good as a new token; a rename or fewer abilities needs no check.
+        if (errors.isEmpty() && abilities != null) {
+            var current = EscalatedAuthorization.abilitiesOf(token.getAbilities());
+            if (!current.contains("*") && !current.containsAll(abilities) && !mayActAs(token.getAgent())) {
+                errors.put("abilities", List.of("This user has permissions you do not have."));
+            }
+        }
         if (!errors.isEmpty()) {
             throw new ValidationFailedException(errors);
         }
@@ -113,6 +129,17 @@ public class ApiTokenAdminService {
     public void revoke(Long id) {
         ApiToken token = repository.findById(id).orElseThrow(() -> new EntityNotFoundException("Token not found"));
         repository.delete(token);
+    }
+
+    /**
+     * A token acts as its owner, so while roles and permissions is on the signed-in admin may only
+     * give one to a user whose permissions they hold themselves. A host's own code, which runs
+     * without a signed-in user, is not checked.
+     */
+    private boolean mayActAs(AgentProfile owner) {
+        Authentication maker = SecurityContextHolder.getContext().getAuthentication();
+        return maker == null || owner == null || owner.getRole() == null
+                || access.allows(maker, owner.getRole().getPermissions().stream().map(Permission::getName).toList());
     }
 
     private static String name(Object raw, boolean required, Map<String, List<String>> errors) {
