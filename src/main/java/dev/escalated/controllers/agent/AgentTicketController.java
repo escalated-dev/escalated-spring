@@ -4,21 +4,18 @@ import dev.escalated.config.EscalatedProperties;
 import dev.escalated.dto.TicketDetailDto;
 import dev.escalated.events.CustomActionTriggeredEvent;
 import dev.escalated.models.AgentProfile;
-import dev.escalated.models.Macro;
 import dev.escalated.models.Reply;
 import dev.escalated.models.Ticket;
 import dev.escalated.models.TicketStatus;
 import dev.escalated.repositories.AgentProfileRepository;
 import dev.escalated.security.AccessControl;
 import dev.escalated.services.MacroAccess;
-import dev.escalated.services.MacroService;
 import dev.escalated.services.SideConversationService;
 import dev.escalated.services.TicketActionRegistry;
 import dev.escalated.services.TicketCustomFieldValues;
 import dev.escalated.services.TicketLinkService;
 import dev.escalated.services.TicketService;
 
-import jakarta.persistence.EntityNotFoundException;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -42,7 +39,6 @@ import java.util.Map;
 public class AgentTicketController {
 
     private final TicketService ticketService;
-    private final MacroService macroService;
     private final SideConversationService sideConversationService;
     private final TicketLinkService ticketLinkService;
     private final TicketActionRegistry ticketActionRegistry;
@@ -53,7 +49,6 @@ public class AgentTicketController {
     private final AccessControl access;
 
     public AgentTicketController(TicketService ticketService,
-                                 MacroService macroService,
                                  SideConversationService sideConversationService,
                                  TicketLinkService ticketLinkService,
                                  TicketActionRegistry ticketActionRegistry,
@@ -67,7 +62,6 @@ public class AgentTicketController {
         this.agents = agents;
         this.customFields = customFields;
         this.ticketService = ticketService;
-        this.macroService = macroService;
         this.sideConversationService = sideConversationService;
         this.ticketLinkService = ticketLinkService;
         this.ticketActionRegistry = ticketActionRegistry;
@@ -191,13 +185,9 @@ public class AgentTicketController {
             @PathVariable Long macroId,
             Authentication authentication) {
         Long agentId = agents.findByEmail(authentication.getName()).map(AgentProfile::getId).orElse(null);
-        Macro macro = macroAccess.find(macroId, agentId)
-                .orElseThrow(() -> new EntityNotFoundException("Macro not found"));
-        if (!macroAccess.allows(access.staffPermissions(authentication), macro)) {
-            return ResponseEntity.status(403).build();
-        }
-        macroService.applyMacro(macroId, id, authentication.getName());
-        return ResponseEntity.ok().build();
+        boolean applied = macroAccess.apply(macroId, agentId, access.staffPermissions(authentication), id,
+                authentication.getName());
+        return ResponseEntity.status(applied ? 200 : 403).build();
     }
 
     @PostMapping("/{id}/side-conversations")

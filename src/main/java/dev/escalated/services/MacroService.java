@@ -80,7 +80,12 @@ public class MacroService {
 
     @Transactional(transactionManager = EscalatedTransactionManagers.ESCALATED)
     public void applyMacro(Long macroId, Long ticketId, String actorEmail) {
-        Macro macro = findById(macroId);
+        applyMacro(findById(macroId), ticketId, actorEmail);
+    }
+
+    /** Runs {@code macro} as given, without reading it again. */
+    @Transactional(transactionManager = EscalatedTransactionManagers.ESCALATED)
+    public void applyMacro(Macro macro, Long ticketId, String actorEmail) {
         Ticket ticket = ticketService.findById(ticketId);
 
         try {
@@ -119,7 +124,7 @@ public class MacroService {
                 }
             }
         } catch (Exception ex) {
-            log.error("Failed to apply macro {} to ticket {}: {}", macroId, ticketId, ex.getMessage());
+            log.error("Failed to apply macro {} to ticket {}: {}", macro.getId(), ticketId, ex.getMessage());
             throw new RuntimeException("Failed to apply macro", ex);
         }
     }

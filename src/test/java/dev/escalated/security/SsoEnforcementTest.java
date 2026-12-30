@@ -50,6 +50,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.core.userdetails.User;
 import org.springframework.security.core.userdetails.UserDetailsService;
@@ -83,6 +85,7 @@ class SsoEnforcementTest {
     @Autowired private MockMvc mvc;
     @Autowired private EscalatedProperties properties;
     @Autowired private SettingsService settings;
+    @Autowired private SsoService sso;
     @Autowired private AgentProfileRepository agents;
     @Autowired private RoleRepository roles;
     @Autowired private PermissionSeeder seeder;
@@ -167,6 +170,15 @@ class SsoEnforcementTest {
         String metadata = mvc.perform(get("/escalated/sso/saml/metadata")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         assertThat(metadata).contains("entityID=\"" + SP + "\"").contains("Location=\"" + ACS + "\"");
+    }
+
+    @Test
+    void aHostThatStartsSamlItselfGetsTheBrowserCookieOnItsResponse() throws Exception {
+        saml();
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        assertThat(sso.samlLoginUrl(new MockHttpServletRequest(), response)).contains("SAMLRequest=");
+        assertThat(response.getHeader("Set-Cookie")).startsWith(SsoService.SAML_COOKIE_PREFIX)
+                .contains("HttpOnly").contains("SameSite=Lax");
     }
 
     @Test

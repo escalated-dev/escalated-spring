@@ -20,10 +20,8 @@ import java.util.Optional;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.CacheControl;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
-import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.authentication.event.InteractiveAuthenticationSuccessEvent;
@@ -80,16 +78,12 @@ public class SsoController {
     }
 
     @GetMapping("/login")
-    public ResponseEntity<?> login(HttpServletRequest request) {
+    public ResponseEntity<?> login(HttpServletRequest request, HttpServletResponse response) {
         String provider = sso.provider();
         try {
             switch (provider) {
                 case "saml":
-                    SsoService.SamlStart saml = sso.samlStart(request);
-                    return ResponseEntity.status(HttpStatus.FOUND).location(URI.create(saml.url()))
-                            .header(HttpHeaders.SET_COOKIE, samlCookie(request, SsoService.samlCookie(saml.requestId()),
-                                    SsoService.SAML_REQUEST_TTL))
-                            .build();
+                    return redirect(URI.create(sso.samlLoginUrl(request, response)));
                 case "oauth":
                     SsoService.OAuthStart start = sso.oauthStart(request);
                     HttpSession session = request.getSession(true);
@@ -150,12 +144,6 @@ public class SsoController {
     private static boolean hasSamlCookie(HttpServletRequest request) {
         return request.getCookies() != null && Arrays.stream(request.getCookies())
                 .anyMatch(cookie -> cookie.getName().startsWith(SsoService.SAML_COOKIE_PREFIX));
-    }
-
-    /** Path "/": a proxy may publish the login and ACS routes under another path than this one. */
-    private static String samlCookie(HttpServletRequest request, String name, long seconds) {
-        return ResponseCookie.from(name, "1").path("/").maxAge(seconds).httpOnly(true)
-                .secure(request.isSecure()).sameSite("Lax").build().toString();
     }
 
     @GetMapping("/oauth/callback")

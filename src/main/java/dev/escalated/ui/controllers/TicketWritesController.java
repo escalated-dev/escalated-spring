@@ -1,7 +1,6 @@
 package dev.escalated.ui.controllers;
 
 import dev.escalated.models.AgentProfile;
-import dev.escalated.models.Macro;
 import dev.escalated.models.Tag;
 import dev.escalated.models.Ticket;
 import dev.escalated.models.TicketPriority;
@@ -24,7 +23,6 @@ import java.time.ZoneId;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -163,12 +161,13 @@ public abstract class TicketWritesController {
         Ticket ticket = pages.resolve(reference);
         long macroId = UiInput.of(request).requiredLong("macro_id");
         Long agentId = agentId(authentication);
-        Macro macro = Optional.ofNullable(agentId).flatMap(id -> macroAccess.find(macroId, id))
-                .orElseThrow(() -> new jakarta.persistence.EntityNotFoundException("Macro not found"));
-        if (!macroAccess.allows(access.enforced() ? access.permissionsOf(authentication) : null, macro)) {
+        if (agentId == null) {
+            throw new jakarta.persistence.EntityNotFoundException("Macro not found");
+        }
+        if (!macroAccess.apply(macroId, agentId, access.enforced() ? access.permissionsOf(authentication) : null,
+                ticket.getId(), authentication.getName())) {
             return ResponseEntity.status(403).build();
         }
-        macros.applyMacro(macroId, ticket.getId(), authentication.getName());
         return done(ticket, "Macro applied.");
     }
 

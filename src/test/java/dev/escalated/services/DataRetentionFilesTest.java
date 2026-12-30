@@ -32,6 +32,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** The retention purge deletes an attachment's file with its row. */
 @SpringBootTest(classes = HostApplication.class)
@@ -135,7 +136,7 @@ class DataRetentionFilesTest {
         Path file = Files.writeString(root.resolve("stuck.txt"), "x");
         Attachment stuck = attachment(expired, file);
 
-        retention(new LocalFileAttachmentStorage(root) {
+        DataRetentionService.Report failed = retention(new LocalFileAttachmentStorage(root) {
             @Override
             public boolean delete(String path) {
                 throw new IllegalStateException("storage is down");
@@ -143,10 +144,28 @@ class DataRetentionFilesTest {
         }).purgeExpired(false, Instant.now());
         assertThat(tickets.existsById(expired.getId())).isFalse();
         assertThat(attachments.existsById(stuck.getId())).isTrue();
+        assertThat(failed.attachments()).isZero();
 
-        retention(new LocalFileAttachmentStorage(root)).purgeExpired(false, Instant.now());
+        DataRetentionService.Report retried =
+                retention(new LocalFileAttachmentStorage(root)).purgeExpired(false, Instant.now());
+        assertThat(retried.attachments()).isPositive();
         assertThat(attachments.existsById(stuck.getId())).isFalse();
         assertThat(file).doesNotExist();
+    }
+
+    @Test
+    void aRollbackAroundThePurgeDoesNotBringBackRowsWithoutTheirFile() throws Exception {
+        settings.set("retention_attachments", "5_years", "data_retention");
+        Path file = Files.writeString(root.resolve("rolled-back.txt"), "x");
+        Attachment gone = attachment(ticket(false), file);
+        jdbc.update("UPDATE escalated_attachments SET created_at = ? WHERE id = ?", Timestamp.from(LONG_AGO), gone.getId());
+
+        new TransactionTemplate(transactions).executeWithoutResult(status -> {
+            retention(new LocalFileAttachmentStorage(root)).purgeExpired(false, Instant.now());
+            status.setRollbackOnly();
+        });
+        assertThat(file).doesNotExist();
+        assertThat(attachments.existsById(gone.getId())).isFalse();
     }
 
     @Test

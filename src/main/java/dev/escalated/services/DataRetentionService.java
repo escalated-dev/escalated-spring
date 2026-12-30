@@ -9,13 +9,10 @@ import jakarta.persistence.Query;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Collections;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -23,6 +20,7 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.orm.jpa.SharedEntityManagerCreator;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -42,7 +40,10 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Service
 public class DataRetentionService {
 
-    /** What one run deleted, or on a dry run would delete. */
+    /**
+     * What one run deleted, or on a dry run would delete. {@code attachments} includes those of
+     * deleted tickets, except on a dry run, which counts only those past their own period.
+     */
     public record Report(boolean dryRun, int closedTickets, int attachments, int auditLogs, int guestVerifications) {
     }
 
@@ -103,6 +104,8 @@ public class DataRetentionService {
             @Qualifier(EscalatedTransactionManagers.ESCALATED) PlatformTransactionManager transactionManager,
             ObjectProvider<AttachmentStorage> storage) {
         this.transactions = new TransactionTemplate(transactionManager);
+        // Never the caller's: deleted files cannot be rolled back.
+        this.transactions.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         this.storage = storage;
         this.settings = settings;
         this.entityManager = SharedEntityManagerCreator.createSharedEntityManager(factory);
@@ -148,9 +151,11 @@ public class DataRetentionService {
     public Report purgeExpired(boolean dryRun, Instant now) {
         Report report = transactions.execute(status -> purgeRows(dryRun, now));
         if (!dryRun) {
-            deleteAttachments(DETACHED, null);
-            cutoff("retention_attachments", now)
-                    .ifPresent(cutoff -> deleteAttachments("created_at < :cutoff", cutoff));
+            int attachments = deleteAttachments(DETACHED, null)
+                    + cutoff("retention_attachments", now)
+                            .map(cutoff -> deleteAttachments("created_at < :cutoff", cutoff)).orElse(0);
+            return new Report(false, report.closedTickets(), attachments, report.auditLogs(),
+                    report.guestVerifications());
         }
         return report;
     }
@@ -207,78 +212,72 @@ public class DataRetentionService {
         return count;
     }
 
-    /** Deletes the attachments {@code where} selects with their files, a batch per transaction. */
-    private void deleteAttachments(String where, Instant cutoff) {
+    /** Deletes the attachments {@code where} selects with their files, and returns how many. */
+    private int deleteAttachments(String where, Instant cutoff) {
         AttachmentStorage files = storage.getIfAvailable();
-        Set<Long> kept = new HashSet<>();
-        long[] after = {0};
+        int deleted = 0;
+        int kept = 0;
         int[] left = {0};
-        while (Boolean.TRUE.equals(transactions.execute(status -> deleteBatch(where, cutoff, files, after, kept, left)))) {
-            entityManager.clear();
+        long after = 0;
+        while (true) {
+            Map<Long, String> batch = nextBatch(where, cutoff, after);
+            if (batch.isEmpty()) {
+                break;
+            }
+            for (Map.Entry<Long, String> attachment : batch.entrySet()) {
+                after = attachment.getKey();
+                try {
+                    if (Boolean.TRUE.equals(transactions.execute(
+                            status -> deleteAttachment(attachment.getKey(), attachment.getValue(), files, left)))) {
+                        deleted++;
+                    }
+                } catch (RuntimeException e) {
+                    kept++;
+                    log.warn("[DataRetention] Could not delete attachment {}: {}", attachment.getKey(), e.getMessage());
+                }
+            }
         }
         if (left[0] > 0) {
             log.warn("[DataRetention] {} file(s) of purged attachments were left in place: there is no"
                     + " AttachmentStorage bean, or it does not delete them.", left[0]);
         }
-        if (!kept.isEmpty()) {
-            log.warn("[DataRetention] {} attachment(s) kept because their file could not be deleted;"
-                    + " the next run tries again.", kept.size());
+        if (kept > 0) {
+            log.warn("[DataRetention] {} attachment(s) could not be deleted; the next run tries again.", kept);
         }
+        return deleted;
     }
 
-    private boolean deleteBatch(String where, Instant cutoff, AttachmentStorage files, long[] after, Set<Long> kept,
-                                int[] left) {
-        Query select = entityManager.createNativeQuery("SELECT id, file_path FROM escalated_attachments WHERE " + where
-                        + " AND id > :after ORDER BY id")
-                .setParameter("after", after[0])
-                .setMaxResults(BATCH);
-        if (cutoff != null) {
-            select.setParameter("cutoff", cutoff);
-        }
-        Map<Long, String> batch = paths(select);
-        if (batch.isEmpty()) {
-            return false;
-        }
-        after[0] = Collections.max(batch.keySet());
+    private Map<Long, String> nextBatch(String where, Instant cutoff, long after) {
+        return transactions.execute(status -> {
+            Query select = entityManager.createNativeQuery("SELECT id, file_path FROM escalated_attachments WHERE "
+                            + where + " AND id > :after ORDER BY id")
+                    .setParameter("after", after)
+                    .setMaxResults(BATCH);
+            if (cutoff != null) {
+                select.setParameter("cutoff", cutoff);
+            }
+            return paths(select);
+        });
+    }
 
+    /**
+     * One attachment, row and file, in a transaction of its own, so a later failure cannot bring
+     * back a row whose file is gone. The file goes last: only this commit can still fail after it,
+     * and then the next run deletes the row, as deleting a missing file succeeds.
+     */
+    private boolean deleteAttachment(Long id, String path, AttachmentStorage files, int[] left) {
         // Locked, so that two runs at once cannot each leave a shared file to the other. Compared
         // here because a database may ignore letter case.
         Map<Long, String> users = paths(entityManager.createNativeQuery(
-                        "SELECT id, file_path FROM escalated_attachments WHERE file_path IN (:paths) ORDER BY id FOR UPDATE")
-                .setParameter("paths", new HashSet<>(batch.values())));
-        Set<String> shared = new HashSet<>();
-        users.forEach((id, path) -> {
-            if (!batch.containsKey(id)) {
-                shared.add(path);
-            }
-        });
-
-        Set<String> failed = new HashSet<>();
-        for (String path : new HashSet<>(batch.values())) {
-            if (shared.contains(path)) {
-                continue;
-            }
-            try {
-                if (files == null || !files.delete(path)) {
-                    left[0]++;
-                }
-            } catch (RuntimeException e) {
-                failed.add(path);
-                log.warn("[DataRetention] Could not delete an attachment file: {}", e.getMessage());
-            }
+                        "SELECT id, file_path FROM escalated_attachments WHERE file_path = :path ORDER BY id FOR UPDATE")
+                .setParameter("path", path));
+        if (users.remove(id) == null) {
+            return false;
         }
-
-        List<Long> gone = new ArrayList<>();
-        batch.forEach((id, path) -> {
-            if (failed.contains(path)) {
-                kept.add(id);
-            } else {
-                gone.add(id);
-            }
-        });
-        if (!gone.isEmpty()) {
-            entityManager.createNativeQuery("DELETE FROM escalated_attachments WHERE id IN (:ids)")
-                    .setParameter("ids", gone).executeUpdate();
+        entityManager.createNativeQuery("DELETE FROM escalated_attachments WHERE id = :id")
+                .setParameter("id", id).executeUpdate();
+        if (!users.containsValue(path) && (files == null || !files.delete(path))) {
+            left[0]++;
         }
         return true;
     }

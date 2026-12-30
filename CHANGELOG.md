@@ -19,13 +19,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- The data retention purge also deletes the files of attachments, unless another attachment uses the same file. A file that could not be deleted is tried again on the next run.
+- The data retention purge also deletes the files of attachments, unless another attachment uses the same file. A file that could not be deleted is tried again on the next run. The purge logs how many attachments it really deleted.
 - When two agents accept the same waiting chat at the same moment, only the first gets it.
 
 ### Upgrade notes
 
 - Staff must open `/escalated/sso/login` on the same host name as the SAML ACS URL (`escalated.sso.base-url`).
 - A custom `AttachmentStorage` must implement the new `delete(path)` for the retention purge to remove its files. Without it the files stay, as before, and the purge logs how many.
+- `SsoService.samlLoginUrl(request)` is deprecated. Code that starts a SAML sign-in with it must call `samlLoginUrl(request, response)`, which also sets the browser's cookie; without the cookie the sign-in is refused.
+- A custom `AttachmentStorage` that returns the same path for the same content must count its references itself in `delete(path)`.
+- A new migration (V35) adds an index on `escalated_attachments.file_path`.
 - Set `escalated.guest-access.secret`, if it is not set, so that newsletter link signatures stay valid after a restart and on every instance.
 
 ## [0.2.19] - 2026-12-30

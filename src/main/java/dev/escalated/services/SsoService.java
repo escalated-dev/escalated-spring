@@ -28,6 +28,7 @@ import com.nimbusds.oauth2.sdk.util.JSONObjectUtils;
 import dev.escalated.config.EscalatedProperties;
 import dev.escalated.security.AccessFeatures;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.net.URI;
@@ -59,6 +60,8 @@ import org.apache.xml.security.signature.Reference;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.env.Environment;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.ResponseCookie;
 import org.springframework.stereotype.Service;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 import org.springframework.web.util.WebUtils;
@@ -273,14 +276,31 @@ public class SsoService {
 
     /**
      * The IdP sign-in URL for a new AuthnRequest (HTTP-Redirect binding). Its ID is stored server
-     * side and must come back as {@code InResponseTo} within {@link #SAML_REQUEST_TTL} seconds.
+     * side and must come back as {@code InResponseTo} within {@link #SAML_REQUEST_TTL} seconds, in the
+     * browser that got the cookie this sets on {@code response}.
      */
+    public String samlLoginUrl(HttpServletRequest request, HttpServletResponse response) {
+        SamlStart start = samlStart(request);
+        // Path "/": a proxy may publish the login and ACS routes under another path than this one.
+        response.addHeader(HttpHeaders.SET_COOKIE, ResponseCookie.from(samlCookie(start.requestId()), "1")
+                .path("/").maxAge(SAML_REQUEST_TTL).httpOnly(true).secure(request.isSecure()).sameSite("Lax")
+                .build().toString());
+        return start.url();
+    }
+
+    /**
+     * The sign-in URL without the browser's cookie. The answer is refused unless the caller sets it.
+     *
+     * @deprecated use {@link #samlLoginUrl(HttpServletRequest, HttpServletResponse)}, which sets the
+     *     cookie on the response that redirects to the URL
+     */
+    @Deprecated
     public String samlLoginUrl(HttpServletRequest request) {
         return samlStart(request).url();
     }
 
     /** The IdP sign-in URL, and the ID of the AuthnRequest in it for {@link #samlCookie}. */
-    public record SamlStart(String url, String requestId) {
+    private record SamlStart(String url, String requestId) {
     }
 
     /**
@@ -291,8 +311,7 @@ public class SsoService {
         return SAML_COOKIE_PREFIX + GuestAccessKeys.sha256(requestId).substring(0, 32);
     }
 
-    /** As {@link #samlLoginUrl}. */
-    public SamlStart samlStart(HttpServletRequest request) {
+    private SamlStart samlStart(HttpServletRequest request) {
         Map<String, String> config = config();
         idpKey(config.get("sso_certificate"));
         String idpUrl = config.get("sso_login_url").trim();

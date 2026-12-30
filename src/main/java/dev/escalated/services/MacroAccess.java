@@ -6,6 +6,7 @@ import dev.escalated.config.EscalatedTransactionManagers;
 import dev.escalated.models.Macro;
 import dev.escalated.repositories.MacroRepository;
 import dev.escalated.security.RoutePermissions;
+import jakarta.persistence.EntityNotFoundException;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -25,8 +26,10 @@ public class MacroAccess {
 
     private final MacroRepository macros;
     private final TicketStatuses statuses;
+    private final MacroService service;
 
-    public MacroAccess(MacroRepository macros, TicketStatuses statuses) {
+    public MacroAccess(MacroRepository macros, TicketStatuses statuses, MacroService service) {
+        this.service = service;
         this.macros = macros;
         this.statuses = statuses;
     }
@@ -36,6 +39,23 @@ public class MacroAccess {
     public Optional<Macro> find(Long macroId, Long agentId) {
         return macros.findById(macroId).filter(Macro::isActive)
                 .filter(m -> m.isShared() || (agentId != null && agentId.equals(m.getCreatedByAgentId())));
+    }
+
+    /**
+     * Runs the macro on the ticket if {@code agentId} may use it and {@code grants} cover every
+     * step. One transaction and one macro, so an edit meanwhile cannot change what was checked.
+     *
+     * @return false when a step's permission is missing
+     * @throws EntityNotFoundException when {@link #find} does not find the macro
+     */
+    @Transactional(transactionManager = EscalatedTransactionManagers.ESCALATED)
+    public boolean apply(Long macroId, Long agentId, Set<String> grants, Long ticketId, String actorEmail) {
+        Macro macro = find(macroId, agentId).orElseThrow(() -> new EntityNotFoundException("Macro not found"));
+        if (!allows(grants, macro)) {
+            return false;
+        }
+        service.applyMacro(macro, ticketId, actorEmail);
+        return true;
     }
 
     /** The macro's steps under the shared admin page's names; empty when they cannot be read. */
