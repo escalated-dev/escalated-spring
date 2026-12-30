@@ -11,7 +11,7 @@ buildscript {
 
 plugins {
     `java-library`
-    id("org.springframework.boot") version "4.2.0"
+    id("org.springframework.boot") version "4.2.1"
     id("io.spring.dependency-management") version "1.1.7"
     `maven-publish`
     signing
@@ -21,12 +21,11 @@ plugins {
 group = "dev.escalated"
 version = "0.2.17"
 
-// Security patches ahead of what Boot 4.2.0 manages (Jackson 2 2.21.8, Jackson 3
-// 3.1.8, Tomcat 11.0.27). Keep each Jackson family aligned rather than
+// Security patches ahead of what Boot 4.2.1 manages (Jackson 2 2.21.9, Jackson 3
+// 3.1.9). Keep each Jackson family aligned rather than
 // overriding only core or databind, and drop a pin once Boot catches up.
-extra["jackson-2-bom.version"] = "2.23.0"
+extra["jackson-2-bom.version"] = "2.23.1"
 extra["jackson-bom.version"] = "3.1.10"
-extra["tomcat.version"] = "11.0.30"
 
 java {
     sourceCompatibility = JavaVersion.VERSION_17
@@ -51,7 +50,7 @@ repositories {
 
 dependencies {
     // Export patched families to Gradle consumers as well as the generated POM.
-    api(platform("com.fasterxml.jackson:jackson-bom:2.23.0"))
+    api(platform("com.fasterxml.jackson:jackson-bom:2.23.1"))
     api(platform("tools.jackson:jackson-bom:3.1.10"))
     // These types occur in public controllers, repository interfaces,
     // constructors and annotations, so hosts need them on the compile classpath.

@@ -4,7 +4,7 @@
 
 - `@escalated-dev/escalated` 0.12.14 or later for the shared agent and admin pages
 - Java 17+
-- Spring Boot 4.2.x (the current build uses 4.2.0)
+- Spring Boot 4.2.x (the current build uses 4.2.1)
 - A relational database (PostgreSQL, MySQL, or H2 for development)
 
 ## Installation

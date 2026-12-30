@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Dependencies:** Spring Boot 4.2.1 (library and docker host app; Spring Framework 7.1.1, Spring Security 7.2.1, embedded Tomcat 11.0.30), Jackson 2 BOM 2.23.1 and Gradle 9.9.4.
+
 ### Security
 
 - The chat widget keeps only known-safe HTML elements and attributes in replies and knowledge base articles. The bundle is built from `@escalated-dev/escalated` 0.12.16.
