@@ -2,7 +2,7 @@
 
 ## Requirements
 
-- `@escalated-dev/escalated` 0.12.14 or later for the shared agent and admin pages
+- `@escalated-dev/escalated` 0.12.16 or later for the shared agent and admin pages
 - Java 17+
 - Spring Boot 4.2.x (the current build uses 4.2.1)
 - A relational database (PostgreSQL, MySQL, or H2 for development)
@@ -15,7 +15,7 @@ including CI, needs this step. For a later release, change the tag and the
 version below.
 
 ```bash
-git clone --depth 1 --branch v0.2.17 https://github.com/escalated-dev/escalated-spring.git
+git clone --depth 1 --branch v0.2.18 https://github.com/escalated-dev/escalated-spring.git
 cd escalated-spring
 ./gradlew publishToMavenLocal
 ```
@@ -31,7 +31,7 @@ repositories {
 }
 
 dependencies {
-    implementation("dev.escalated:escalated-spring:0.2.17")
+    implementation("dev.escalated:escalated-spring:0.2.18")
 }
 ```
 
@@ -41,7 +41,7 @@ Or `pom.xml`:
 <dependency>
     <groupId>dev.escalated</groupId>
     <artifactId>escalated-spring</artifactId>
-    <version>0.2.17</version>
+    <version>0.2.18</version>
 </dependency>
 ```
 
