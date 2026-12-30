@@ -336,7 +336,15 @@ public class ChatSessionService {
                             .filter(candidate -> access == null || access.canAssign(ticket, candidate))
                             .isPresent();
             if (eligible) {
-                session = accept(sessionId, route.agentId());
+                // The transfer is already authorised, and the agent who made it may not see the new department.
+                // Written here, because the commit runs with that agent's restriction again.
+                session = access == null
+                        ? accept(sessionId, route.agentId())
+                        : access.withoutRestriction(() -> {
+                            ChatSession accepted = accept(sessionId, route.agentId());
+                            tickets.flush();
+                            return accepted;
+                        });
             }
         }
 
