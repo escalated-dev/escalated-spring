@@ -269,6 +269,7 @@ class NewsletterSecurityTest {
         try {
             Long delivery = pendingDelivery("sending");
             Long id = deliveries.findById(delivery).orElseThrow().getNewsletterId();
+            Instant before = newsletters.findById(id).orElseThrow().getUpdatedAt();
             TransactionTemplate other = new TransactionTemplate(transactions);
             other.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
             NewsletterDeliveryRepository counting =
@@ -276,7 +277,7 @@ class NewsletterSecurityTest {
             doReturn(List.of()).when(counting).findPendingForDispatch(any(), any());
             // Another instance records the last mail after this one has read the newsletter.
             doAnswer(call -> {
-                other.executeWithoutResult(status -> newsletters.incrementSummarySent(id));
+                other.executeWithoutResult(status -> newsletters.incrementSummarySent(id, Instant.now()));
                 return 0L;
             }).when(counting).countByNewsletterIdAndStatusIn(eq(id), any());
             EscalatedProperties own = new EscalatedProperties();
@@ -288,6 +289,7 @@ class NewsletterSecurityTest {
             assertThat(ended.getStatus()).isEqualTo("sent");
             assertThat(ended.getSentAt()).isNotNull();
             assertThat(ended.getSummarySent()).isEqualTo(1);
+            assertThat(ended.getUpdatedAt()).isAfter(before);
             deliveries.deleteById(delivery);
         } finally {
             properties.getNewsletters().setEnabled(true);

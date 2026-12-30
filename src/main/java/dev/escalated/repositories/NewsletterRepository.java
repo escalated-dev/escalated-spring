@@ -23,14 +23,15 @@ public interface NewsletterRepository extends JpaRepository<Newsletter, Long> {
     List<Newsletter> findByStatus(String status);
 
     @Modifying(clearAutomatically = true, flushAutomatically = true)
-    @Query("UPDATE Newsletter n SET n.summarySent = n.summarySent + 1 WHERE n.id = :id")
-    int incrementSummarySent(@Param("id") Long id);
+    @Query("UPDATE Newsletter n SET n.summarySent = n.summarySent + 1, n.updatedAt = :now WHERE n.id = :id")
+    int incrementSummarySent(@Param("id") Long id, @Param("now") Instant now);
 
     /** Ends or pauses sending. Only these columns, so a mail counted meanwhile stays counted. */
     @Modifying(clearAutomatically = true, flushAutomatically = true)
-    @Query("UPDATE Newsletter n SET n.status = :status, n.sentAt = COALESCE(n.sentAt, :sentAt) "
+    @Query("UPDATE Newsletter n SET n.status = :status, n.updatedAt = :now, n.sentAt = COALESCE(n.sentAt, :sentAt) "
             + "WHERE n.id = :id AND n.status = 'sending'")
-    int stopSending(@Param("id") Long id, @Param("status") String status, @Param("sentAt") Instant sentAt);
+    int stopSending(@Param("id") Long id, @Param("status") String status, @Param("sentAt") Instant sentAt,
+            @Param("now") Instant now);
 
     /** Locked, so an edit and the start of sending cannot overlap. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)

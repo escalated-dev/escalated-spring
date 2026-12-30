@@ -163,7 +163,7 @@ public class NewsletterDispatcher {
         }
         // Outside the try: the mail is out, so an error from here on must not make it pending again.
         transactions.executeWithoutResult(status -> deliveries.recordSent(deliveryId, Instant.now()));
-        transactions.executeWithoutResult(status -> newsletters.incrementSummarySent(newsletter.getId()));
+        transactions.executeWithoutResult(status -> newsletters.incrementSummarySent(newsletter.getId(), Instant.now()));
     }
 
     private String formatFrom(Newsletter newsletter) throws Exception {
@@ -191,7 +191,7 @@ public class NewsletterDispatcher {
             long remaining = deliveries.countByNewsletterIdAndStatusIn(
                     newsletter.getId(), List.of("pending", "queued"));
             if (remaining == 0) {
-                newsletters.stopSending(newsletter.getId(), "sent", Instant.now());
+                newsletters.stopSending(newsletter.getId(), "sent", Instant.now(), Instant.now());
             }
         }
     }
@@ -207,7 +207,7 @@ public class NewsletterDispatcher {
             }
             long bounced = sample.stream().filter(d -> "bounced".equals(d.getStatus())).count();
             if (bounced / (double) threshold >= rate) {
-                newsletters.stopSending(newsletter.getId(), "paused", newsletter.getSentAt());
+                newsletters.stopSending(newsletter.getId(), "paused", newsletter.getSentAt(), Instant.now());
                 log.warn("Newsletter {} auto-paused: {}/{} bounced", newsletter.getId(), bounced, threshold);
             }
         }
