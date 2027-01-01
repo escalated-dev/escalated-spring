@@ -22,6 +22,7 @@ import dev.escalated.repositories.RoleRepository;
 import dev.escalated.repositories.TicketRepository;
 import dev.escalated.services.PermissionSeeder;
 import dev.escalated.services.TicketService;
+import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -31,6 +32,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 /** The MCP tools (docs/mcp.md), escalated-laravel's McpToolsTest. */
 class McpToolsTest extends McpTestBase {
@@ -44,6 +46,7 @@ class McpToolsTest extends McpTestBase {
     @Autowired private RoleRepository roles;
     @Autowired private PermissionRepository permissions;
     @Autowired private PermissionSeeder seeder;
+    @Autowired private JdbcTemplate jdbc;
 
     private Ticket ticket;
 
@@ -138,6 +141,8 @@ class McpToolsTest extends McpTestBase {
     void listsTicketsMostRecentlyActiveFirstAsTextJsonAndStructuredContent() throws Exception {
         Ticket newer = tickets.create("Scanner " + unique, "Body", "Sam", "sam-" + unique + "@example.test",
                 TicketPriority.LOW, null);
+        jdbc.update("update escalated_tickets set updated_at = ? where id = ?",
+                Timestamp.from(ticket.getUpdatedAt().plusSeconds(60)), newer.getId());
         JsonNode result = call("list_tickets", Map.of("search", unique));
         assertThat(result.get("isError").asBoolean()).isFalse();
         JsonNode structured = result.get("structuredContent");
@@ -200,6 +205,7 @@ class McpToolsTest extends McpTestBase {
             tickets.addReply(ticket.getId(), "Reply " + i, "Agent Smith",
                     "smith-" + unique + "@example.com", "agent", false);
         }
+        oneMinuteApart();
 
         JsonNode detail = ok("get_ticket", Map.of("reference", ticket.getTicketNumber()));
         JsonNode messages = detail.get("messages");
@@ -220,6 +226,7 @@ class McpToolsTest extends McpTestBase {
                 "smith-" + unique + "@example.com", "agent", true);
         tickets.addReply(ticket.getId(), "Yes, still jams.\r\n\r\n\r\n\r\nThanks", "Jane Customer",
                 "jane-" + unique + "@example.test", "customer", false);
+        oneMinuteApart();
 
         JsonNode detail = ok("get_ticket", Map.of("reference", ticket.getTicketNumber()));
         assertThat(detail.get("subject").asText()).isEqualTo("Printer " + unique + " jams");
@@ -540,6 +547,20 @@ class McpToolsTest extends McpTestBase {
         response.setShared(shared);
         response.setCreatedByAgentId(owner);
         cannedResponses.save(response);
+    }
+
+    /**
+     * Dates the ticket's replies a minute apart, in the order they were written. Conversations are
+     * sorted by the time a reply was written, and the clock of a virtual machine can be set back
+     * between two of them.
+     */
+    private void oneMinuteApart() {
+        int minutes = 0;
+        for (Long id : jdbc.queryForList("select id from escalated_replies where ticket_id = ? order by id",
+                Long.class, ticket.getId())) {
+            jdbc.update("update escalated_replies set created_at = ? where id = ?",
+                    Timestamp.from(ticket.getCreatedAt().plusSeconds(60L * ++minutes)), id);
+        }
     }
 
     private Reply lastReply(Ticket on) {
