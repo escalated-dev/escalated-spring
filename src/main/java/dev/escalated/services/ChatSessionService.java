@@ -213,7 +213,8 @@ public class ChatSessionService {
                                 ticket.getId(), route.departmentId(), "system");
             }
         }
-        if (route.agentId() != null) {
+        // A rule may name an agent who has left since: the chat then waits for the others.
+        if (assignable(route.agentId(), ticket)) {
             ticketService.assign(ticket.getId(), route.agentId(), "system");
             session.setAgentId(route.agentId());
             session.setStatus("active");
@@ -229,6 +230,14 @@ public class ChatSessionService {
         }
 
         return session;
+    }
+
+    private boolean assignable(Long agentId, Ticket ticket) {
+        return agentId != null
+                && (agentProfiles == null
+                        || agentProfiles.findById(agentId)
+                                .filter(candidate -> access == null || access.canAssign(ticket, candidate))
+                                .isPresent());
     }
 
     /**
@@ -331,11 +340,7 @@ public class ChatSessionService {
 
         if (toAgentId == null) {
             ChatRoutingService.RouteResult route = chatRoutingService.resolve(toDepartmentId);
-            boolean eligible = route.agentId() != null
-                    && agentProfiles.findById(route.agentId())
-                            .filter(candidate -> access == null || access.canAssign(ticket, candidate))
-                            .isPresent();
-            if (eligible) {
+            if (assignable(route.agentId(), ticket)) {
                 // The transfer is already authorised, and the agent who made it may not see the new department.
                 // Written here, because the commit runs with that agent's restriction again.
                 session = access == null
