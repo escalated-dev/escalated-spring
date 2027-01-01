@@ -121,12 +121,16 @@ public class TicketAccess {
         }
     }
 
+    /**
+     * Whether the ticket may be given to the candidate: active staff and, while ticket visibility
+     * is limited, somebody who can see it.
+     */
     public boolean canAssign(Ticket ticket, AgentProfile candidate) {
-        if (!enabled()) {
-            return true;
-        }
         if (candidate == null || candidate.getId() == null) {
             return false;
+        }
+        if (!enabled()) {
+            return activeStaff(candidate);
         }
         return readCurrent(
                 session ->
@@ -136,9 +140,13 @@ public class TicketAccess {
                                 session));
     }
 
+    private static boolean activeStaff(AgentProfile agent) {
+        return agent != null && agent.isActive() && (agent.isAgent() || agent.isAdmin());
+    }
+
     private boolean eligible(
             Ticket ticket, AgentProfile agent, org.hibernate.StatelessSession session) {
-        if (agent == null || !agent.isActive() || (!agent.isAgent() && !agent.isAdmin())) {
+        if (!activeStaff(agent)) {
             return false;
         }
         if (agent.isAdmin()) {
@@ -226,7 +234,7 @@ public class TicketAccess {
     public void assertAssignable(Ticket ticket, AgentProfile agent) {
         if (agent != null && !canAssign(ticket, agent)) {
             throw new org.springframework.security.access.AccessDeniedException(
-                    "Agent cannot access this ticket");
+                    "Agent is not active staff or cannot access this ticket");
         }
     }
 

@@ -1,0 +1,115 @@
+package dev.escalated.security;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import dev.escalated.models.AgentProfile;
+import dev.escalated.models.Automation;
+import dev.escalated.models.ChatRoutingRule;
+import dev.escalated.models.ChatSession;
+import dev.escalated.models.EscalationRule;
+import dev.escalated.models.Ticket;
+import dev.escalated.models.TicketPriority;
+import dev.escalated.repositories.AgentProfileRepository;
+import dev.escalated.repositories.TicketRepository;
+import dev.escalated.scheduling.SlaScheduler;
+import dev.escalated.services.AutomationRunner;
+import dev.escalated.services.ChatRoutingService;
+import dev.escalated.services.ChatSessionService;
+import dev.escalated.services.TicketService;
+import dev.escalated.services.WorkflowExecutorService;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.annotation.Transactional;
+
+/** Tickets and chats go only to active staff, also while ticket visibility is not limited. */
+@SpringBootTest(classes = hostapp.HostApplication.class)
+@ActiveProfiles("test")
+@TestPropertySource(properties = "spring.mail.host=localhost")
+@Transactional
+class AssigneeEligibilityTest {
+
+    @Autowired TicketAccess access;
+    @Autowired TicketService service;
+    @Autowired TicketRepository tickets;
+    @Autowired AgentProfileRepository agents;
+    @Autowired WorkflowExecutorService workflows;
+    @Autowired AutomationRunner automations;
+    @Autowired SlaScheduler escalations;
+    @Autowired ChatRoutingService routing;
+    @Autowired ChatSessionService chats;
+
+    private AgentProfile profile(boolean active, boolean agent, boolean admin) {
+        AgentProfile profile = AccessTestSupport.staff(agents, "assignee", admin, null);
+        profile.setActive(active);
+        profile.setAgent(agent);
+        return agents.saveAndFlush(profile);
+    }
+
+    private Ticket ticket() {
+        return service.create("Request", "body", "Customer", "customer@example.test", TicketPriority.MEDIUM, null);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"true,true,false,true", "true,false,true,true", "false,true,false,false", "false,false,true,false",
+        "true,false,false,false"})
+    void onlyActiveStaffCanBeAssigned(boolean active, boolean agent, boolean admin, boolean expected) {
+        assertThat(access.enabled()).isFalse();
+        assertThat(access.canAssign(ticket(), profile(active, agent, admin))).isEqualTo(expected);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"workflow,true", "workflow,false", "automation,true", "automation,false", "escalation,true",
+        "escalation,false"})
+    void aStoredRuleAssignsOnlyToActiveStaffAndItsOtherStepsStillRun(String engine, boolean active) {
+        AgentProfile named = profile(active, true, false);
+        Ticket ticket = ticket();
+        String type = switch (engine) {
+            case "workflow" -> "assign_agent";
+            case "automation" -> "assign";
+            default -> "assign_to";
+        };
+        String actions = "[{\"type\":\"" + type + "\",\"value\":\"" + named.getId() + "\"},"
+                + "{\"type\":\"change_priority\",\"value\":\"urgent\"}]";
+        switch (engine) {
+            case "workflow" -> workflows.execute(ticket, actions);
+            case "automation" -> {
+                Automation automation = new Automation();
+                automation.setId(1L);
+                automation.setName("Assign");
+                List<Map<String, Object>> steps = List.of(Map.of("type", type, "value", named.getId()),
+                        Map.of("type", "change_priority", "value", "urgent"));
+                ReflectionTestUtils.invokeMethod(automations, "execute", automation, steps, ticket);
+            }
+            default -> {
+                EscalationRule rule = new EscalationRule();
+                rule.setName("Assign");
+                rule.setActions(actions);
+                ReflectionTestUtils.invokeMethod(escalations, "applyEscalationRule", ticket, rule);
+            }
+        }
+
+        Ticket saved = tickets.findById(ticket.getId()).orElseThrow();
+        assertThat(saved.getAssignedAgent()).isEqualTo(active ? named : null);
+        assertThat(saved.getPriority()).isEqualTo(TicketPriority.URGENT);
+    }
+
+    @Test
+    void aChatRoutedToAnAgentWhoIsNotActiveWaitsInTheQueue() {
+        ChatRoutingRule rule = routing.createRule("Route", null, profile(false, true, false).getId(), null, -1);
+        assertThat(routing.resolve(null).agentId()).isEqualTo(rule.getAgentId());
+
+        ChatSession chat = chats.start("Visitor", "visitor@example.test", "Hello", null);
+
+        assertThat(chat.getStatus()).isEqualTo("waiting");
+        assertThat(chat.getAgentId()).isNull();
+        assertThat(tickets.findById(chat.getTicketId()).orElseThrow().getAssignedAgent()).isNull();
+    }
+}

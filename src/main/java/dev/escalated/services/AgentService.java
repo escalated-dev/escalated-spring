@@ -181,8 +181,9 @@ public class AgentService {
                 .filter(
                         agent ->
                                 access == null
-                                        || !access.enabled()
-                                        || ticket != null && access.canAssign(ticket, agent))
+                                        || (ticket == null
+                                                ? !access.enabled()
+                                                : access.canAssign(ticket, agent)))
                 .filter(
                         agent -> {
                             AgentCapacity cap = agent.getCapacity();
