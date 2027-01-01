@@ -57,6 +57,8 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 @ActiveProfiles("test")
 @TestPropertySource(properties = {
     "spring.mail.host=localhost",
+    // This context closes with the class: leave the tables to the cached ones.
+    "spring.jpa.hibernate.ddl-auto=create",
     "escalated.ui.enabled=true",
     "escalated.ui.version=build-1",
     "escalated.plugins.runtime.enabled=true",
