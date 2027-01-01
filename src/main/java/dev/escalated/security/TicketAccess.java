@@ -16,6 +16,7 @@ import jakarta.persistence.EntityNotFoundException;
 
 import org.hibernate.Hibernate;
 import org.hibernate.Session;
+import org.hibernate.engine.spi.SessionFactoryImplementor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.orm.jpa.EntityManagerFactoryUtils;
@@ -361,7 +362,11 @@ public class TicketAccess {
                                                 + " v where v.id = ? and ("
                                                 + bound
                                                 + ")";
-                                try (var statement = connection.prepareStatement(sql)) {
+                                String qualified = TicketAccessSchema.qualify(
+                                        sql,
+                                        factory.unwrap(SessionFactoryImplementor.class)
+                                                .getSqlStringGenerationContext());
+                                try (var statement = connection.prepareStatement(qualified)) {
                                     statement.setLong(1, id);
                                     for (int i = 0; i < values.size(); i++) {
                                         statement.setObject(i + 2, values.get(i));

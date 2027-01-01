@@ -25,7 +25,7 @@ public interface WorkflowRepository extends JpaRepository<Workflow, Long> {
      * waits for it; a run that writes one afterwards waits for this transaction. Written as SQL
      * so the lock is a full {@code FOR UPDATE} on every database.
      */
-    @Query(value = "SELECT id FROM escalated_workflows WHERE id = :id FOR UPDATE", nativeQuery = true)
+    @Query(value = "SELECT id FROM {h-domain}escalated_workflows WHERE id = :id FOR UPDATE", nativeQuery = true)
     Optional<Long> lockById(@Param("id") Long id);
 
     /**
