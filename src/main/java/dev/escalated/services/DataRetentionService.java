@@ -183,7 +183,7 @@ public class DataRetentionService {
 
         int guestCodes = (int) count("SELECT COUNT(*) FROM escalated_guest_verifications WHERE expires_at <= :cutoff", now);
         if (!dryRun && guestCodes > 0) {
-            entityManager.createNativeQuery("DELETE FROM escalated_guest_verifications WHERE expires_at <= :cutoff")
+            nativeQuery("DELETE FROM escalated_guest_verifications WHERE expires_at <= :cutoff")
                     .setParameter("cutoff", now)
                     .executeUpdate();
         }
@@ -193,14 +193,19 @@ public class DataRetentionService {
     }
 
     private long countExpiredTickets(Instant cutoff) {
-        return ((Number) entityManager.createNativeQuery("SELECT COUNT(*)" + EXPIRED_TICKETS)
+        return ((Number) nativeQuery("SELECT COUNT(*)" + EXPIRED_TICKETS)
                 .setParameter("closed", TicketStatus.CLOSED.name())
                 .setParameter("cutoff", cutoff)
                 .getSingleResult()).longValue();
     }
 
+    /** Hibernate fills in the default schema only where {@code {h-domain}} asks for it. */
+    private Query nativeQuery(String sql) {
+        return entityManager.createNativeQuery(sql.replace(" escalated_", " {h-domain}escalated_"));
+    }
+
     private long count(String sql, Instant cutoff) {
-        return ((Number) entityManager.createNativeQuery(sql).setParameter("cutoff", cutoff).getSingleResult())
+        return ((Number) nativeQuery(sql).setParameter("cutoff", cutoff).getSingleResult())
                 .longValue();
     }
 
@@ -211,7 +216,7 @@ public class DataRetentionService {
         }
         int count = (int) count("SELECT COUNT(*) FROM " + table + " WHERE created_at < :cutoff", cutoff.get());
         if (!dryRun && count > 0) {
-            entityManager.createNativeQuery("DELETE FROM " + table + " WHERE created_at < :cutoff")
+            nativeQuery("DELETE FROM " + table + " WHERE created_at < :cutoff")
                     .setParameter("cutoff", cutoff.get())
                     .executeUpdate();
         }
@@ -259,7 +264,7 @@ public class DataRetentionService {
     /** Without a storage no file can be deleted, so the rows go at once. */
     private int deleteAttachmentRows(String where, Instant cutoff) {
         int deleted = transactions.execute(status -> {
-            Query delete = entityManager.createNativeQuery("DELETE FROM escalated_attachments WHERE " + where);
+            Query delete = nativeQuery("DELETE FROM escalated_attachments WHERE " + where);
             if (cutoff != null) {
                 delete.setParameter("cutoff", cutoff);
             }
@@ -274,7 +279,7 @@ public class DataRetentionService {
 
     private Map<Long, String> nextBatch(String where, Instant cutoff, long after) {
         return transactions.execute(status -> {
-            Query select = entityManager.createNativeQuery("SELECT id, file_path FROM escalated_attachments WHERE "
+            Query select = nativeQuery("SELECT id, file_path FROM escalated_attachments WHERE "
                             + where + " AND id > :after ORDER BY id")
                     .setParameter("after", after)
                     .setMaxResults(BATCH);
@@ -291,12 +296,12 @@ public class DataRetentionService {
      * and then the next run deletes the row, as deleting a missing file succeeds.
      */
     private boolean deleteAttachment(Long id, String path, AttachmentStorage files, int[] left) {
-        if (entityManager.createNativeQuery("DELETE FROM escalated_attachments WHERE id = :id")
+        if (nativeQuery("DELETE FROM escalated_attachments WHERE id = :id")
                 .setParameter("id", id).executeUpdate() == 0) {
             return false;
         }
         // Locked, so that two runs at once cannot each leave a shared file to the other.
-        boolean shared = !entityManager.createNativeQuery(
+        boolean shared = !nativeQuery(
                         "SELECT id FROM escalated_attachments WHERE file_path = :path LIMIT 1 FOR UPDATE")
                 .setParameter("path", path).getResultList().isEmpty();
         if (!shared && !files.delete(path)) {
@@ -317,7 +322,7 @@ public class DataRetentionService {
     private void deleteExpiredTickets(Instant cutoff) {
         entityManager.flush();
         while (true) {
-            Query select = entityManager.createNativeQuery("SELECT id" + EXPIRED_TICKETS + " ORDER BY id")
+            Query select = nativeQuery("SELECT id" + EXPIRED_TICKETS + " ORDER BY id")
                     .setParameter("closed", TicketStatus.CLOSED.name())
                     .setParameter("cutoff", cutoff)
                     .setMaxResults(BATCH);
@@ -329,7 +334,7 @@ public class DataRetentionService {
                 return;
             }
             for (String statement : DEPENDENTS) {
-                entityManager.createNativeQuery(statement).setParameter("ids", ids).executeUpdate();
+                nativeQuery(statement).setParameter("ids", ids).executeUpdate();
             }
         }
     }

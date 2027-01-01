@@ -273,8 +273,9 @@ class DataRetentionFilesTest {
         statistics.clear();
         try {
             retention(new LocalFileAttachmentStorage(root)).purgeExpired(false, Instant.now());
+            // The text with the placeholder is only a cached plan; the SQL that ran has the table's name.
             List<QueryStatistics> lookups = Arrays.stream(statistics.getQueries())
-                    .filter(sql -> sql.contains("file_path = ")).map(statistics::getQueryStatistics).toList();
+                    .filter(sql -> sql.contains("file_path = ") && !sql.contains("{h-domain}")).map(statistics::getQueryStatistics).toList();
             assertThat(lookups).as(Arrays.toString(statistics.getQueries())).isNotEmpty().allMatch(q -> q.getExecutionCount() >= 4
                     && q.getExecutionRowCount() <= q.getExecutionCount());
         } finally {
