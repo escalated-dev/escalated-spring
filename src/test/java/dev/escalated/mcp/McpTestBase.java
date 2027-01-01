@@ -21,6 +21,8 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.util.AopTestUtils;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -49,6 +51,7 @@ abstract class McpTestBase {
     @Autowired SettingsService settingsStore;
     @Autowired McpSettings settings;
     @Autowired EscalatedProperties properties;
+    @Autowired McpController controller;
 
     String unique;
     AgentProfile agent;
@@ -56,6 +59,10 @@ abstract class McpTestBase {
 
     @BeforeEach
     void seedMcp() {
+        // Requests are counted by token id, and ids start again when another test context rebuilds the tables.
+        McpController target = AopTestUtils.getTargetObject(controller);
+        Object limits = ReflectionTestUtils.getField(target, "limits");
+        ((Map<?, ?>) ReflectionTestUtils.getField(limits, "windows")).clear();
         for (String key : List.of(McpSettings.ENABLED, McpSettings.ALLOW_CUSTOMER_REPLIES,
                 McpSettings.ALLOW_TICKET_UPDATES)) {
             settingsStore.delete(key);
