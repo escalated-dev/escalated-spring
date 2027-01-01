@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Tickets and chats are assigned only to active staff, also while ticket visibility is not limited. Before, an automation, workflow, escalation rule, macro, chat routing rule or request could name an inactive agent or a user who is not staff. Rules log a warning and go on with their other steps, and a chat routed to such an agent waits in the queue.
 
+### Fixed
+
+- Brazilian Portuguese and Simplified Chinese translations are found. The message source answered with the message key for those two locales.
+
 ## [0.2.20] - 2026-12-30
 
 ### Security
