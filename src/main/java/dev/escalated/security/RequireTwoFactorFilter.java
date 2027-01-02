@@ -8,10 +8,13 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.util.NumberUtils;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
@@ -39,12 +42,20 @@ public class RequireTwoFactorFilter extends OncePerRequestFilter {
     /** Called by plugin page scripts, with the session of the admin whose browser runs them. */
     private static final String PLUGIN_ENDPOINTS = "/escalated/api/plugins";
 
+    /** Customers download here too; only what somebody gets as staff needs two-factor. */
+    private static final Pattern DOWNLOAD = Pattern.compile("/escalated/attachments/([^/]+)/download");
+
     private final TwoFactorService twoFactor;
     private final MatchedRoute routes;
+    private final EscalatedAuthorization authorization;
+    private final AttachmentAccess attachments;
 
-    RequireTwoFactorFilter(TwoFactorService twoFactor, MatchedRoute routes) {
+    RequireTwoFactorFilter(TwoFactorService twoFactor, MatchedRoute routes, EscalatedAuthorization authorization,
+                           AttachmentAccess attachments) {
         this.twoFactor = twoFactor;
         this.routes = routes;
+        this.authorization = authorization;
+        this.attachments = attachments;
     }
 
     @Override
@@ -52,7 +63,7 @@ public class RequireTwoFactorFilter extends OncePerRequestFilter {
         String path = path(request);
         return !(path.equals("/escalated/admin") || path.startsWith("/escalated/admin/")
                 || path.equals("/escalated/agent") || path.startsWith("/escalated/agent/")
-                || isPluginEndpoint(path));
+                || isPluginEndpoint(path) || DOWNLOAD.matcher(path).matches());
     }
 
     @Override
@@ -63,6 +74,12 @@ public class RequireTwoFactorFilter extends OncePerRequestFilter {
                 || user instanceof AnonymousAuthenticationToken
                 || user.getAuthorities().stream()
                         .anyMatch(a -> EscalatedAuthorization.API_TOKEN_AUTHORITY.equals(a.getAuthority()))) {
+            chain.doFilter(request, response);
+            return;
+        }
+        Matcher download = DOWNLOAD.matcher(path(request));
+        if (download.matches() && (!authorization.isAgent(user)
+                || requested(download.group(1), user))) {
             chain.doFilter(request, response);
             return;
         }
@@ -81,6 +98,15 @@ public class RequireTwoFactorFilter extends OncePerRequestFilter {
             return;
         }
         chain.doFilter(request, response);
+    }
+
+    /** Reads the ID as Spring MVC does for the controller; what it cannot read is nobody's own. */
+    private boolean requested(String id, Authentication user) {
+        try {
+            return attachments.requestedBy(NumberUtils.parseNumber(id, Long.class), user);
+        } catch (IllegalArgumentException notAnId) {
+            return false;
+        }
     }
 
     private static boolean isPluginEndpoint(String path) {

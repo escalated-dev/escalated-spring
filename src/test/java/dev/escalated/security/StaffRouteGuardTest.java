@@ -109,7 +109,8 @@ class StaffRouteGuardTest {
     void twoFactorCoversEverySpellingOfAStaffRoute() throws Exception {
         requireTwoFactor();
         assertGuarded(staff(agents, "admin", true, null).getEmail(), List.of("/escalated/admin/tickets",
-                "/escalated/agent/tickets", "/escalated/api/plugins/demo/run"));
+                "/escalated/agent/tickets", "/escalated/api/plugins/demo/run", "/escalated/attachments/1/download",
+                "/escalated/attachments/0x1/download"));
     }
 
     @Test

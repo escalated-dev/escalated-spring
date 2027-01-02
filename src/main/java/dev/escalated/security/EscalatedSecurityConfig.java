@@ -59,6 +59,7 @@ public class EscalatedSecurityConfig {
             AccessControl accessControl,
             ObjectProvider<TicketStatuses> ticketStatuses,
             TwoFactorService twoFactor,
+            AttachmentAccess attachments,
             ObjectProvider<EscalatedEmbed> embed,
             ListableBeanFactory beans) {
         this.embed = embed;
@@ -72,7 +73,7 @@ public class EscalatedSecurityConfig {
                 ? beans.getBean(ROUTER, RequestMappingHandlerMapping.class) : null);
         this.accessFeaturesFilter = new EnsureAccessFeaturesFilter(accessFeatures, properties, routes);
         this.routePermissionsFilter = new EnforceRoutePermissionsFilter(accessControl, ticketStatuses, routes);
-        this.twoFactorFilter = new RequireTwoFactorFilter(twoFactor, routes);
+        this.twoFactorFilter = new RequireTwoFactorFilter(twoFactor, routes, authorization, attachments);
     }
 
     /**
