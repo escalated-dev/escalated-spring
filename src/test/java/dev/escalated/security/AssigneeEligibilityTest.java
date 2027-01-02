@@ -21,6 +21,7 @@ import dev.escalated.services.ChatRoutingService;
 import dev.escalated.services.ChatSessionService;
 import dev.escalated.services.TicketService;
 import dev.escalated.services.WorkflowExecutorService;
+import jakarta.persistence.EntityManager;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -53,6 +54,7 @@ class AssigneeEligibilityTest {
     @Autowired SlaScheduler escalations;
     @Autowired ChatRoutingService routing;
     @Autowired ChatSessionService chats;
+    @Autowired EntityManager manager;
 
     private AgentProfile profile(boolean active, boolean agent, boolean admin) {
         AgentProfile profile = AccessTestSupport.staff(agents, "assignee", admin, null);
@@ -71,6 +73,18 @@ class AssigneeEligibilityTest {
     void onlyActiveStaffCanBeAssigned(boolean active, boolean agent, boolean admin, boolean expected) {
         assertThat(access.enabled()).isFalse();
         assertThat(access.canAssign(ticket(), profile(active, agent, admin))).isEqualTo(expected);
+    }
+
+    @Test
+    void anAgentDeactivatedSinceTheyWereLoadedIsRefused() {
+        AgentProfile loaded = profile(true, true, false);
+        Ticket ticket = ticket();
+        manager.flush();
+        manager.createQuery("update AgentProfile a set a.active = false where a.id = :id")
+                .setParameter("id", loaded.getId()).executeUpdate();
+        assertThat(loaded.isActive()).isTrue();
+
+        assertThat(access.canAssign(ticket, loaded)).isFalse();
     }
 
     /** Without a transaction around it, as the schedulers run the rules: what is read back was committed. */
