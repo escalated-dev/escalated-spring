@@ -45,6 +45,10 @@ public class EnforceRoutePermissionsFilter extends OncePerRequestFilter {
     private final ObjectProvider<TicketStatuses> statuses;
     private final MatchedRoute routes;
 
+    public EnforceRoutePermissionsFilter(AccessControl access, ObjectProvider<TicketStatuses> statuses) {
+        this(access, statuses, new MatchedRoute());
+    }
+
     EnforceRoutePermissionsFilter(AccessControl access, ObjectProvider<TicketStatuses> statuses, MatchedRoute routes) {
         this.access = access;
         this.statuses = statuses;

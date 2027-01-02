@@ -10,8 +10,11 @@ import dev.escalated.config.EscalatedProperties;
 import dev.escalated.models.AgentProfile;
 import dev.escalated.repositories.AgentProfileRepository;
 import dev.escalated.services.SettingsService;
+import dev.escalated.services.TicketStatuses;
+import dev.escalated.services.TwoFactorService;
 import hostapp.HostApplication;
 import jakarta.servlet.Filter;
+import jakarta.servlet.ServletContext;
 import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
@@ -20,12 +23,18 @@ import java.util.function.Predicate;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.ApplicationContext;
 import org.springframework.http.HttpMethod;
+import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.mock.web.MockServletContext;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.FilterChainProxy;
 import org.springframework.security.web.firewall.HttpFirewall;
 import org.springframework.security.web.firewall.StrictHttpFirewall;
@@ -35,6 +44,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.web.context.WebApplicationContext;
 import org.springframework.web.method.HandlerMethod;
 import org.springframework.web.servlet.HandlerExecutionChain;
 import org.springframework.web.servlet.mvc.method.RequestMappingInfo;
@@ -70,6 +80,11 @@ class StaffRouteGuardTest {
     @Autowired private ApplicationContext context;
     @Autowired private AgentProfileRepository agents;
     @Autowired private SettingsService settings;
+    @Autowired private WebApplicationContext web;
+    @Autowired private AccessFeatures accessFeatures;
+    @Autowired private AccessControl accessControl;
+    @Autowired private ObjectProvider<TicketStatuses> ticketStatuses;
+    @Autowired private TwoFactorService twoFactorService;
     @Autowired private EscalatedProperties properties;
     @Autowired private RequestMappingHandlerMapping requestMappingHandlerMapping;
 
@@ -141,6 +156,57 @@ class StaffRouteGuardTest {
                 && (!endpoint.path().startsWith("/escalated/api/")
                         || endpoint.path().startsWith("/escalated/api/plugins/")));
         assertThat(open).as("staff endpoints reached").isEmpty();
+    }
+
+    /** As a host builds them for a security chain of its own, in the application and without a router. */
+    @Test
+    void filtersBuiltByTheHostGuardTheSameAddresses() throws Exception {
+        List<String> open = new ArrayList<>();
+        String admin = staff(agents, "admin", true, null).getEmail();
+        for (ServletContext application : List.of(web.getServletContext(), new MockServletContext())) {
+            Filter features = new EnsureAccessFeaturesFilter(accessFeatures);
+            for (String path : List.of("/escalated/admin/roles", "/escalated/two-factor/challenge")) {
+                passed(open, features, application, admin, path);
+            }
+            properties.getAccess().setRolesPermissions(true);
+            Filter permissions = new EnforceRoutePermissionsFilter(accessControl, ticketStatuses);
+            for (String path : List.of("/escalated/admin/tickets", "/escalated/agent/tickets",
+                    "/escalated/api/v1/tickets", "/escalated/admin/not-in-the-map")) {
+                passed(open, permissions, application, admin, path);
+            }
+            properties.getAccess().setRolesPermissions(null);
+            requireTwoFactor();
+            Filter twoFactor = new RequireTwoFactorFilter(twoFactorService);
+            for (String path : List.of("/escalated/admin/tickets", "/escalated/agent/tickets",
+                    "/escalated/api/plugins/demo/run", "/escalated/attachments/1/download")) {
+                passed(open, twoFactor, application, admin, path);
+            }
+            reset();
+        }
+        assertThat(open).as("addresses a filter let through").isEmpty();
+
+        requireTwoFactor();
+        Filter twoFactor = new RequireTwoFactorFilter(twoFactorService);
+        passed(open, twoFactor, web.getServletContext(), "customer@example.com", "/escalated/attachments/1/download");
+        assertThat(open).as("a customer's download").isNotEmpty();
+    }
+
+    private void passed(List<String> open, Filter filter, ServletContext application, String who, String path)
+            throws Exception {
+        try {
+            SecurityContextHolder.getContext().setAuthentication(
+                    UsernamePasswordAuthenticationToken.authenticated(who, null, List.of()));
+            for (String address : List.of(path, encoded(path, 1), encoded(path, 2), path + "/", "/" + path)) {
+                MockHttpServletRequest request = new MockHttpServletRequest(application, "GET", address);
+                MockFilterChain chain = new MockFilterChain();
+                filter.doFilter(request, new MockHttpServletResponse(), chain);
+                if (chain.getRequest() != null) {
+                    open.add(filter.getClass().getSimpleName() + ": " + address);
+                }
+            }
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
     }
 
     private record Endpoint(String verb, String path) {

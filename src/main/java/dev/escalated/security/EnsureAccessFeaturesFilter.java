@@ -29,6 +29,10 @@ public class EnsureAccessFeaturesFilter extends OncePerRequestFilter {
     private final EscalatedProperties properties;
     private final MatchedRoute routes;
 
+    public EnsureAccessFeaturesFilter(AccessFeatures features) {
+        this(features, new EscalatedProperties(), new MatchedRoute());
+    }
+
     EnsureAccessFeaturesFilter(AccessFeatures features, EscalatedProperties properties, MatchedRoute routes) {
         this.features = features;
         this.routes = routes;

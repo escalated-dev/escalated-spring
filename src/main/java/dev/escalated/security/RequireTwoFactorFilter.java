@@ -15,6 +15,7 @@ import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.util.NumberUtils;
+import org.springframework.web.context.WebApplicationContext;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
@@ -50,6 +51,11 @@ public class RequireTwoFactorFilter extends OncePerRequestFilter {
     private final EscalatedAuthorization authorization;
     private final AttachmentAccess attachments;
 
+    /** Finds out who may download an attachment without two-factor from the application it runs in. */
+    public RequireTwoFactorFilter(TwoFactorService twoFactor) {
+        this(twoFactor, new MatchedRoute(), null, null);
+    }
+
     RequireTwoFactorFilter(TwoFactorService twoFactor, MatchedRoute routes, EscalatedAuthorization authorization,
                            AttachmentAccess attachments) {
         this.twoFactor = twoFactor;
@@ -78,8 +84,7 @@ public class RequireTwoFactorFilter extends OncePerRequestFilter {
             return;
         }
         Matcher download = DOWNLOAD.matcher(path(request));
-        if (download.matches() && (!authorization.isAgent(user)
-                || requested(download.group(1), user))) {
+        if (download.matches() && withoutTwoFactor(request, download.group(1), user)) {
             chain.doFilter(request, response);
             return;
         }
@@ -100,8 +105,18 @@ public class RequireTwoFactorFilter extends OncePerRequestFilter {
         chain.doFilter(request, response);
     }
 
+    /** Whether the user downloads as a customer. Nobody does while there is nothing to ask. */
+    private boolean withoutTwoFactor(HttpServletRequest request, String id, Authentication user) {
+        WebApplicationContext application = authorization == null ? MatchedRoute.application(request) : null;
+        EscalatedAuthorization roles = application == null ? authorization
+                : application.getBeanProvider(EscalatedAuthorization.class).getIfAvailable();
+        AttachmentAccess access = application == null ? attachments
+                : application.getBeanProvider(AttachmentAccess.class).getIfAvailable();
+        return roles != null && access != null && (!roles.isAgent(user) || requested(access, id, user));
+    }
+
     /** Reads the ID as Spring MVC does for the controller; what it cannot read is nobody's own. */
-    private boolean requested(String id, Authentication user) {
+    private static boolean requested(AttachmentAccess attachments, String id, Authentication user) {
         try {
             return attachments.requestedBy(NumberUtils.parseNumber(id, Long.class), user);
         } catch (IllegalArgumentException notAnId) {
