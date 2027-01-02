@@ -146,6 +146,50 @@ class AssigneeEligibilityTest {
         assertThat(moved.getDepartment()).isEqualTo(granted ? department : null);
     }
 
+    /** A demoted agent cannot take a new chat: it waits, and starting it does not fail. */
+    @ParameterizedTest
+    @CsvSource({"true", "false"})
+    void aRoleChangedEarlierInTheTransactionCountsForANewChat(boolean granted) {
+        AgentProfile person = profile(true, !granted, false);
+        routing.createRule("Route", null, person.getId(), null, -1);
+        manager.flush();
+        users.updateRole(person.getId(), "agent", granted, null);
+
+        ChatSession chat = chats.start("Visitor", "visitor@example.test", "Hello", null);
+
+        assertThat(chat.getStatus()).isEqualTo(granted ? "active" : "waiting");
+        assertThat(chat.getAgentId()).isEqualTo(granted ? person.getId() : null);
+        assertThat(tickets.findById(chat.getTicketId()).orElseThrow().getAssignedAgent())
+                .isEqualTo(granted ? person : null);
+    }
+
+    @Test
+    void aProfileAddedOrRemovedEarlierInTheTransactionCounts() {
+        Ticket ticket = ticket();
+        AgentProfile added = AccessTestSupport.staff(agents, "added", false, null);
+        added.setAgent(false);
+        assertThat(access.canAssign(ticket, added)).isFalse();
+        added.setAgent(true);
+        assertThat(access.canAssign(ticket, added)).isTrue();
+
+        manager.flush();
+        manager.remove(added);
+        assertThat(access.canAssign(ticket, added)).isFalse();
+    }
+
+    /** What this transaction did not change is read from the database. */
+    @Test
+    void aPendingChangeDoesNotHideWhatOthersChanged() {
+        AgentProfile loaded = profile(true, false, false);
+        Ticket ticket = ticket();
+        manager.flush();
+        manager.createQuery("update AgentProfile a set a.active = false where a.id = :id")
+                .setParameter("id", loaded.getId()).executeUpdate();
+        loaded.setAgent(true);
+
+        assertThat(access.canAssign(ticket, loaded)).isFalse();
+    }
+
     /** A department change keeps the assignee only while they are staff. */
     @ParameterizedTest
     @CsvSource({"ticket,true", "ticket,false", "workflow,true", "workflow,false"})

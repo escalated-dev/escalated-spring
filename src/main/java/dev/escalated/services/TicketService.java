@@ -526,8 +526,6 @@ public class TicketService {
             AgentProfile agent = agentRepository.findById(agentId)
                     .orElseThrow(() -> new EntityNotFoundException("Agent not found: " + agentId));
             if (access != null) {
-                // The check reads the stored profile: a role changed earlier in this transaction counts.
-                agentRepository.flush();
                 access.assertAssignable(ticket, agent);
             }
             ticket.setAssignedAgent(agent);
@@ -899,10 +897,6 @@ public class TicketService {
         }
         java.util.function.Supplier<Ticket> change =
                 () -> {
-                    if (access != null && ticket.getAssignedAgent() != null) {
-                        // The check reads the stored profile: a role changed earlier in this transaction counts.
-                        agentRepository.flush();
-                    }
                     ticket.setDepartment(department);
                     if (access != null
                             && ticket.getAssignedAgent() != null
