@@ -12,11 +12,16 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.JsonNode;
 import dev.escalated.models.AgentProfile;
+import dev.escalated.models.Attachment;
+import dev.escalated.models.Ticket;
+import dev.escalated.models.TicketPriority;
 import dev.escalated.models.TwoFactor;
 import dev.escalated.repositories.AgentProfileRepository;
+import dev.escalated.repositories.AttachmentRepository;
 import dev.escalated.repositories.TwoFactorRepository;
 import dev.escalated.services.ApiTokenService;
 import dev.escalated.services.SettingsService;
+import dev.escalated.services.TicketService;
 import dev.escalated.services.TwoFactorService;
 import dev.escalated.services.ValidationFailedException;
 import dev.escalated.services.ratelimit.GuestRateLimitStore;
@@ -30,6 +35,8 @@ import jakarta.servlet.ServletInputStream;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.sql.Connection;
 import java.time.Clock;
 import java.time.Instant;
@@ -39,6 +46,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
@@ -55,6 +63,7 @@ import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -118,6 +127,9 @@ class TwoFactorEnforcementTest {
     @Autowired private Inertia inertia;
     @Autowired private EscalatedAuthorization authorization;
     @Autowired private UiRoutes routes;
+    @Autowired private TicketService tickets;
+    @Autowired private AttachmentRepository attachments;
+    @TempDir private Path files;
 
     @Autowired private dev.escalated.config.EscalatedProperties properties;
 
@@ -219,6 +231,53 @@ class TwoFactorEnforcementTest {
         assertThat(challenge.get("props").get("action").asText())
                 .isEqualTo("http://localhost/escalated/two-factor/challenge");
         assertThat(challenge.get("props").get("error").asText()).isEmpty();
+    }
+
+    @Test
+    void staffDownloadAttachmentsOnlyAfterTheChallengeExceptOnTicketsTheyRequested() throws Exception {
+        AgentProfile agent = staff(agents, "agent", false, null);
+        long others = attachment("customer@example.com", false);
+        long own = attachment(agent.getEmail(), false);
+        long note = attachment(agent.getEmail(), true);
+        download(others, agent.getEmail(), new MockHttpSession()).andExpect(status().isOk());
+
+        // Enrolled, but not past the challenge in this session.
+        enrol(agent);
+        for (long refused : new long[] {others, note, 987654321L}) {
+            download(refused, agent.getEmail(), new MockHttpSession()).andExpect(status().isFound())
+                    .andExpect(header().string("Location", "/escalated/two-factor/challenge"));
+        }
+        download(own, agent.getEmail(), new MockHttpSession()).andExpect(status().isOk());
+        download(others, agent.getEmail(), passed(agent)).andExpect(status().isOk());
+        download(note, agent.getEmail(), passed(agent)).andExpect(status().isOk());
+
+        // Required, but not enrolled; customers are never asked.
+        settings.set("two_factor_required", "1", "general");
+        AgentProfile unenrolled = staff(agents, "agent", false, null);
+        download(others, unenrolled.getEmail(), new MockHttpSession()).andExpect(status().isFound())
+                .andExpect(header().string("Location", "/escalated/admin/settings/two-factor"));
+        download(others, "customer@example.com", new MockHttpSession()).andExpect(status().isOk());
+    }
+
+    private ResultActions download(long id, String who, MockHttpSession session) throws Exception {
+        return mvc.perform(get("/escalated/attachments/" + id + "/download").session(session).with(user(who)));
+    }
+
+    /** An attachment on a ticket of {@code requester}, or on an internal note of it. */
+    private long attachment(String requester, boolean internal) throws Exception {
+        Ticket ticket = tickets.create("Request", "body", "Requester", requester, TicketPriority.MEDIUM, null);
+        Path file = Files.writeString(files.resolve(UUID.randomUUID() + ".txt"), "text");
+        Attachment attachment = new Attachment();
+        if (internal) {
+            attachment.setReply(tickets.addReply(ticket.getId(), "Note", "Agent", "agent@example.com", "agent", true));
+        } else {
+            attachment.setTicket(ticket);
+        }
+        attachment.setFileName("file.txt");
+        attachment.setFilePath(file.toString());
+        attachment.setFileSize(4L);
+        attachment.setMimeType("text/plain");
+        return attachments.save(attachment).getId();
     }
 
     @Test

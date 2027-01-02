@@ -130,7 +130,8 @@ login and then pass a TOTP challenge before any admin or agent page.
   `GuestRateLimitStore` bean, when there is one, also limits all instances
   together to 5 in its one-minute window. JSON clients get
   `403 {"two_factor_required": true}`, and so do session calls to plugin
-  endpoints (`/escalated/api/plugins/**`). On the WebSocket, a session that has
+  endpoints (`/escalated/api/plugins/**`). Attachment downloads are covered too,
+  except on tickets the user requested. On the WebSocket, a session that has
   not passed cannot subscribe or send as staff; reconnect after the challenge.
   API token requests are not challenged.
 - **Every new login is challenged.** An interactive sign-in

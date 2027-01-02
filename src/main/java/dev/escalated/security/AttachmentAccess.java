@@ -62,16 +62,31 @@ public class AttachmentAccess {
             // Restricted agents: the ticket must be one their scope lets them see.
             TicketAccess.assertVisible(ticket);
         } else {
-            String principal = actor == null ? null : actor.getName();
-            boolean requester = principal != null && !principal.isBlank()
-                    && ticket.getRequesterEmail() != null
-                    && ticket.getRequesterEmail().equalsIgnoreCase(principal.trim());
-            boolean internal = reply != null && reply.isInternal();
-            if (!requester || internal) {
+            if (!requested(ticket, reply, actor)) {
                 throw notFound();
             }
         }
         return new Download(attachment.getFilePath(), attachment.getFileName(), attachment.getMimeType());
+    }
+
+    /** Whether the actor may have the attachment as the requester of its ticket, staff or not. */
+    @Transactional(transactionManager = EscalatedTransactionManagers.ESCALATED, readOnly = true)
+    public boolean requestedBy(Long id, Authentication actor) {
+        return attachments.findById(id).map(attachment -> {
+            Reply reply = attachment.getReply();
+            Ticket ticket = attachment.getTicket() != null
+                    ? attachment.getTicket()
+                    : reply != null ? reply.getTicket() : null;
+            return ticket != null && requested(ticket, reply, actor);
+        }).orElse(false);
+    }
+
+    private static boolean requested(Ticket ticket, Reply reply, Authentication actor) {
+        String principal = actor == null ? null : actor.getName();
+        boolean requester = principal != null && !principal.isBlank()
+                && ticket.getRequesterEmail() != null
+                && ticket.getRequesterEmail().equalsIgnoreCase(principal.trim());
+        return requester && (reply == null || !reply.isInternal());
     }
 
     private static EntityNotFoundException notFound() {
