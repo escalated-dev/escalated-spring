@@ -208,6 +208,8 @@ public class WorkflowExecutorService {
             return;
         }
         if (access != null) {
+            // The check reads the stored profile: a role changed earlier in this transaction counts.
+            agentRepository.flush();
             access.assertAssignable(ticket, agent.get());
         }
         ticket.setAssignedAgent(agent.get());
