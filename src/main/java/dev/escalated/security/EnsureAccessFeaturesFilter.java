@@ -27,13 +27,11 @@ public class EnsureAccessFeaturesFilter extends OncePerRequestFilter {
 
     private final AccessFeatures features;
     private final EscalatedProperties properties;
+    private final MatchedRoute routes;
 
-    public EnsureAccessFeaturesFilter(AccessFeatures features) {
-        this(features, new EscalatedProperties());
-    }
-
-    EnsureAccessFeaturesFilter(AccessFeatures features, EscalatedProperties properties) {
+    EnsureAccessFeaturesFilter(AccessFeatures features, EscalatedProperties properties, MatchedRoute routes) {
         this.features = features;
+        this.routes = routes;
         this.properties = properties;
     }
 
@@ -66,7 +64,7 @@ public class EnsureAccessFeaturesFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
-        String path = request.getRequestURI().substring(request.getContextPath().length());
+        String path = RoutePermissions.normalize(routes.of(request));
         if (properties.getUi().isEnabled() && (path.equals("/escalated/agent/connect-extension")
                 || path.startsWith("/escalated/agent/connect-extension/"))
                 && !ExtensionConsent.allow(request, response)) {

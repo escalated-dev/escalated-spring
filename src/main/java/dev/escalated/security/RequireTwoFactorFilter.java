@@ -40,9 +40,11 @@ public class RequireTwoFactorFilter extends OncePerRequestFilter {
     private static final String PLUGIN_ENDPOINTS = "/escalated/api/plugins";
 
     private final TwoFactorService twoFactor;
+    private final MatchedRoute routes;
 
-    public RequireTwoFactorFilter(TwoFactorService twoFactor) {
+    RequireTwoFactorFilter(TwoFactorService twoFactor, MatchedRoute routes) {
         this.twoFactor = twoFactor;
+        this.routes = routes;
     }
 
     @Override
@@ -85,11 +87,11 @@ public class RequireTwoFactorFilter extends OncePerRequestFilter {
         return path.equals(PLUGIN_ENDPOINTS) || path.startsWith(PLUGIN_ENDPOINTS + "/");
     }
 
-    private static String path(HttpServletRequest request) {
-        return RoutePermissions.normalize(request.getRequestURI().substring(request.getContextPath().length()));
+    private String path(HttpServletRequest request) {
+        return RoutePermissions.normalize(routes.of(request));
     }
 
-    private static void deny(HttpServletRequest request, HttpServletResponse response, String location, String message)
+    private void deny(HttpServletRequest request, HttpServletResponse response, String location, String message)
             throws IOException {
         String accept = request.getHeader("Accept");
         boolean json = isPluginEndpoint(path(request)) || (request.getHeader("X-Inertia") == null && accept != null
