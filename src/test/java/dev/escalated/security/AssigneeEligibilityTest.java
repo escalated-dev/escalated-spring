@@ -73,9 +73,11 @@ class AssigneeEligibilityTest {
         assertThat(access.canAssign(ticket(), profile(active, agent, admin))).isEqualTo(expected);
     }
 
+    /** Without a transaction around it, as the schedulers run the rules: what is read back was committed. */
     @ParameterizedTest
     @CsvSource({"workflow,true", "workflow,false", "automation,true", "automation,false", "escalation,true",
         "escalation,false"})
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     void aStoredRuleAssignsOnlyToActiveStaffAndItsOtherStepsStillRun(String engine, boolean active) {
         AgentProfile named = profile(active, true, false);
         Ticket ticket = ticket();
@@ -105,8 +107,11 @@ class AssigneeEligibilityTest {
         }
 
         Ticket saved = tickets.findById(ticket.getId()).orElseThrow();
-        assertThat(saved.getAssignedAgent()).isEqualTo(active ? named : null);
+        assertThat(saved.getAssignedAgent() == null ? null : saved.getAssignedAgent().getId())
+                .isEqualTo(active ? named.getId() : null);
         assertThat(saved.getPriority()).isEqualTo(TicketPriority.URGENT);
+        tickets.deleteById(ticket.getId());
+        agents.deleteById(named.getId());
     }
 
     /** The job runs without a transaction around it, as on its schedule: the ticket is detached. */
