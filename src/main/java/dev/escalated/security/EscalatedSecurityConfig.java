@@ -31,9 +31,6 @@ import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandl
 @EnableWebSecurity
 public class EscalatedSecurityConfig {
 
-    /** The mapping of the application's controllers, by its name in Spring MVC. */
-    private static final String ROUTER = "requestMappingHandlerMapping";
-
     private final ApiTokenAuthenticationFilter apiTokenFilter;
     private final EscalatedAuthorization authorization;
     private final TicketVisibilityFilter ticketVisibilityFilter;
@@ -69,8 +66,8 @@ public class EscalatedSecurityConfig {
         this.authorization = authorization;
         this.properties = properties;
         // Looked up when a request comes in: the controllers are not registered yet.
-        MatchedRoute routes = new MatchedRoute(() -> beans.containsBean(ROUTER)
-                ? beans.getBean(ROUTER, RequestMappingHandlerMapping.class) : null);
+        MatchedRoute routes = new MatchedRoute(() -> beans.containsBean(MatchedRoute.ROUTER)
+                ? beans.getBean(MatchedRoute.ROUTER, RequestMappingHandlerMapping.class) : null);
         this.accessFeaturesFilter = new EnsureAccessFeaturesFilter(accessFeatures, properties, routes);
         this.routePermissionsFilter = new EnforceRoutePermissionsFilter(accessControl, ticketStatuses, routes);
         this.twoFactorFilter = new RequireTwoFactorFilter(twoFactor, routes, authorization, attachments);

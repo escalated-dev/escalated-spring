@@ -6,9 +6,12 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import org.springframework.http.server.PathContainer;
 import org.springframework.http.server.RequestPath;
+import org.springframework.web.context.WebApplicationContext;
+import org.springframework.web.context.support.WebApplicationContextUtils;
 import org.springframework.web.servlet.HandlerMapping;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 import org.springframework.web.util.ServletRequestPathUtils;
@@ -26,11 +29,28 @@ final class MatchedRoute {
 
     private static final String CACHE = MatchedRoute.class.getName() + ".ROUTE";
 
-    private final Supplier<RequestMappingHandlerMapping> router;
+    /** The mapping of the application's controllers, by its name in Spring MVC. */
+    static final String ROUTER = "requestMappingHandlerMapping";
+
+    private final Function<HttpServletRequest, RequestMappingHandlerMapping> router;
+
+    /** For a filter the host builds: takes the router from the application the request is for. */
+    MatchedRoute() {
+        this.router = request -> {
+            WebApplicationContext application = application(request);
+            return application != null && application.containsBean(ROUTER)
+                    ? application.getBean(ROUTER, RequestMappingHandlerMapping.class) : null;
+        };
+    }
 
     /** @param router the application's controller mapping, or null while there is none */
     MatchedRoute(Supplier<RequestMappingHandlerMapping> router) {
-        this.router = router;
+        this.router = request -> router.get();
+    }
+
+    /** The application the request is for, or null outside one. */
+    static WebApplicationContext application(HttpServletRequest request) {
+        return WebApplicationContextUtils.getWebApplicationContext(request.getServletContext());
     }
 
     private record Found(String method, String uri, String route) {
@@ -49,7 +69,7 @@ final class MatchedRoute {
 
     private String find(HttpServletRequest request) {
         List<String> segments = segments(request);
-        RequestMappingHandlerMapping mapping = router.get();
+        RequestMappingHandlerMapping mapping = router.apply(request);
         if (mapping == null) {
             return join(segments);
         }
