@@ -54,9 +54,15 @@ public class MessageSourceConfig {
                     @Override
                     protected List<String> calculateFilenamesForLocale(String basename, Locale locale) {
                         List<String> names = new ArrayList<>(super.calculateFilenamesForLocale(basename, locale));
-                        String tagged = basename + "_" + locale.toLanguageTag();
-                        if (!locale.getCountry().isEmpty() && !names.contains(tagged)) {
-                            names.add(0, tagged);
+                        if (!locale.getCountry().isEmpty()) {
+                            // The region without script, variant and extensions, just before Spring's name for it.
+                            String region = basename + "_" + locale.getLanguage();
+                            names.add(Math.max(0, names.indexOf(region + "_" + locale.getCountry())),
+                                    region + "-" + locale.getCountry());
+                            String tagged = basename + "_" + locale.toLanguageTag();
+                            if (!names.contains(tagged)) {
+                                names.add(0, tagged);
+                            }
                         }
                         return names;
                     }
