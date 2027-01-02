@@ -6,10 +6,14 @@ import dev.escalated.models.AgentProfile;
 import dev.escalated.models.Automation;
 import dev.escalated.models.ChatRoutingRule;
 import dev.escalated.models.ChatSession;
+import dev.escalated.models.DeferredWorkflowJob;
+import dev.escalated.models.Department;
 import dev.escalated.models.EscalationRule;
 import dev.escalated.models.Ticket;
 import dev.escalated.models.TicketPriority;
 import dev.escalated.repositories.AgentProfileRepository;
+import dev.escalated.repositories.DeferredWorkflowJobRepository;
+import dev.escalated.repositories.DepartmentRepository;
 import dev.escalated.repositories.TicketRepository;
 import dev.escalated.scheduling.SlaScheduler;
 import dev.escalated.services.AutomationRunner;
@@ -17,6 +21,7 @@ import dev.escalated.services.ChatRoutingService;
 import dev.escalated.services.ChatSessionService;
 import dev.escalated.services.TicketService;
 import dev.escalated.services.WorkflowExecutorService;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -27,6 +32,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /** Tickets and chats go only to active staff, also while ticket visibility is not limited. */
@@ -40,6 +46,8 @@ class AssigneeEligibilityTest {
     @Autowired TicketService service;
     @Autowired TicketRepository tickets;
     @Autowired AgentProfileRepository agents;
+    @Autowired DepartmentRepository departments;
+    @Autowired DeferredWorkflowJobRepository jobs;
     @Autowired WorkflowExecutorService workflows;
     @Autowired AutomationRunner automations;
     @Autowired SlaScheduler escalations;
@@ -99,6 +107,44 @@ class AssigneeEligibilityTest {
         Ticket saved = tickets.findById(ticket.getId()).orElseThrow();
         assertThat(saved.getAssignedAgent()).isEqualTo(active ? named : null);
         assertThat(saved.getPriority()).isEqualTo(TicketPriority.URGENT);
+    }
+
+    /** The job runs without a transaction around it, as on its schedule: the ticket is detached. */
+    @ParameterizedTest
+    @CsvSource({"true", "false"})
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void aDeferredDepartmentChangeChecksTheAssigneeOfTheTicket(boolean active) {
+        AgentProfile assignee = profile(active, true, false);
+        Department department = new Department();
+        department.setName("Moved");
+        departments.save(department);
+        Ticket ticket = new Ticket();
+        ticket.setSubject("Request");
+        ticket.setBody("body");
+        ticket.setTicketNumber("MOVE-" + assignee.getId());
+        ticket.setRequesterName("Customer");
+        ticket.setRequesterEmail("customer@example.test");
+        ticket.setAssignedAgent(assignee);
+        tickets.save(ticket);
+        DeferredWorkflowJob job = new DeferredWorkflowJob();
+        job.setTicketId(ticket.getId());
+        job.setRemainingActionsJson("[{\"type\":\"set_department\",\"value\":\"" + department.getId() + "\"}]");
+        job.setRunAt(Instant.now().minusSeconds(1));
+        job.setStatus("pending");
+        jobs.save(job);
+        try {
+            workflows.runDueDeferredJobs();
+
+            Ticket saved = tickets.findById(ticket.getId()).orElseThrow();
+            assertThat(saved.getDepartment()).isNotNull();
+            assertThat(saved.getDepartment().getId()).isEqualTo(department.getId());
+            assertThat(saved.getAssignedAgent() != null).isEqualTo(active);
+        } finally {
+            jobs.deleteById(job.getId());
+            tickets.deleteById(ticket.getId());
+            departments.deleteById(department.getId());
+            agents.deleteById(assignee.getId());
+        }
     }
 
     @Test

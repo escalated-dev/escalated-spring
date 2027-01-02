@@ -131,7 +131,13 @@ public class TicketAccess {
             return false;
         }
         if (!enabled()) {
-            return activeStaff(candidate);
+            // The assignee of a ticket read outside a transaction can no longer load itself.
+            return activeStaff(
+                    Hibernate.isInitialized(candidate)
+                            ? candidate
+                            : readCurrent(
+                                    session ->
+                                            session.get(AgentProfile.class, candidate.getId())));
         }
         return readCurrent(
                 session ->
