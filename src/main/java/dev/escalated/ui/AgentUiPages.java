@@ -266,7 +266,7 @@ public class AgentUiPages {
     private List<Map<String, Object>> assignableAgents(Ticket ticket) {
         List<Map<String, Object>> list = new ArrayList<>();
         for (AgentProfile agent : agentProfiles.findByActiveTrueOrderByName()) {
-            if ((agent.isAgent() || agent.isAdmin()) && access.canAssign(ticket, agent)) {
+            if ((agent.isAgent() || agent.isAdmin()) && (!access.enabled() || access.canAssign(ticket, agent))) {
                 Map<String, Object> row = new LinkedHashMap<>();
                 row.put("id", agent.getId());
                 row.put("name", agent.getName() == null ? "" : agent.getName());

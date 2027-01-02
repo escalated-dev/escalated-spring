@@ -130,21 +130,12 @@ public class TicketAccess {
         if (candidate == null || candidate.getId() == null) {
             return false;
         }
-        if (!enabled()) {
-            // The assignee of a ticket read outside a transaction can no longer load itself.
-            return activeStaff(
-                    Hibernate.isInitialized(candidate)
-                            ? candidate
-                            : readCurrent(
-                                    session ->
-                                            session.get(AgentProfile.class, candidate.getId())));
-        }
+        // As stored now: a loaded profile may be out of date, or detached and no longer able to load.
         return readCurrent(
-                session ->
-                        eligible(
-                                ticket,
-                                session.get(AgentProfile.class, candidate.getId()),
-                                session));
+                session -> {
+                    AgentProfile current = session.get(AgentProfile.class, candidate.getId());
+                    return enabled() ? eligible(ticket, current, session) : activeStaff(current);
+                });
     }
 
     private static boolean activeStaff(AgentProfile agent) {
