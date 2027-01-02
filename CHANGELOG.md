@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.21] - 2027-01-01
+
 ### Security
 
 - Two-factor, the permission of each staff route and the access feature switches decide by the route the request is matched to, as the router reads it. Before, they compared the address as it was sent, so a staff route could be reached without them. Update if you use roles and permissions, two-factor, or a switch to keep one of these features off.

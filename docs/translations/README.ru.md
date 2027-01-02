@@ -155,7 +155,7 @@
 ## Возможности
 
 ```bash
-git clone --depth 1 --branch v0.2.20 https://github.com/escalated-dev/escalated-spring.git
+git clone --depth 1 --branch v0.2.21 https://github.com/escalated-dev/escalated-spring.git
 cd escalated-spring
 ./gradlew publishToMavenLocal
 ```
@@ -167,11 +167,11 @@ repositories {
 }
 
 dependencies {
-    implementation("dev.escalated:escalated-spring:0.2.20")
+    implementation("dev.escalated:escalated-spring:0.2.21")
 }
 ```
 
-Затем добавьте `implementation("dev.escalated:escalated-spring:0.2.20")` вместе с `mavenLocal()` в ваше приложение и задайте `escalated.enabled=true`. Требуются Java 17+ и Spring Boot 4.2. В [руководстве по началу работы](../getting-started.md) описаны настройка, база данных и вход, а [страницы Inertia](../ui.md) включают общие экраны через `escalated.ui.enabled=true`.
+Затем добавьте `implementation("dev.escalated:escalated-spring:0.2.21")` вместе с `mavenLocal()` в ваше приложение и задайте `escalated.enabled=true`. Требуются Java 17+ и Spring Boot 4.2. В [руководстве по началу работы](../getting-started.md) описаны настройка, база данных и вход, а [страницы Inertia](../ui.md) включают общие экраны через `escalated.ui.enabled=true`.
 
 ## еги, вложения, история действий
 
