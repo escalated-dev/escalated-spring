@@ -1,6 +1,7 @@
 package dev.escalated.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.escalated.models.AgentProfile;
 import dev.escalated.models.AgentSkill;
@@ -25,6 +26,7 @@ import dev.escalated.services.ChatRoutingService;
 import dev.escalated.services.ChatSessionService;
 import dev.escalated.services.SkillRoutingService;
 import dev.escalated.services.TicketService;
+import dev.escalated.services.UserService;
 import dev.escalated.services.WorkflowExecutorService;
 import jakarta.persistence.EntityManager;
 import java.time.Instant;
@@ -37,6 +39,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -52,6 +55,7 @@ class AssigneeEligibilityTest {
 
     @Autowired TicketAccess access;
     @Autowired TicketService service;
+    @Autowired UserService users;
     @Autowired AgentService agentService;
     @Autowired SkillRoutingService skillRouting;
     @Autowired TicketRepository tickets;
@@ -94,6 +98,27 @@ class AssigneeEligibilityTest {
         assertThat(loaded.isActive()).isTrue();
 
         assertThat(access.canAssign(ticket, loaded)).isFalse();
+    }
+
+    /** A host may give somebody a role and a ticket in one transaction. */
+    @ParameterizedTest
+    @CsvSource({"ticket,true", "ticket,false", "workflow,true", "workflow,false"})
+    void aRoleChangedEarlierInTheTransactionCounts(String by, boolean granted) {
+        AgentProfile person = profile(true, !granted, false);
+        Ticket ticket = ticket();
+        manager.flush();
+        users.updateRole(person.getId(), "agent", granted, null);
+
+        if ("workflow".equals(by)) {
+            workflows.execute(ticket, "[{\"type\":\"assign_agent\",\"value\":\"" + person.getId() + "\"}]");
+        } else if (granted) {
+            service.assign(ticket.getId(), person.getId(), "host@example.test");
+        } else {
+            assertThatThrownBy(() -> service.assign(ticket.getId(), person.getId(), "host@example.test"))
+                    .isInstanceOf(AccessDeniedException.class);
+        }
+
+        assertThat(tickets.findById(ticket.getId()).orElseThrow().getAssignedAgent()).isEqualTo(granted ? person : null);
     }
 
     /** While visibility is not limited, more candidates to choose from mean no more queries. */

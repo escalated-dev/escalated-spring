@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Escalated works with its tables in another schema (`hibernate.default_schema`) or catalog that is not on the connection's search path. Reading or saving a ticket, the data retention purge and deleting a workflow failed there because their SQL named the tables without it.
 - Brazilian Portuguese and Simplified Chinese translations are found. The message source answered with the message key for those two locales, and for more specific ones such as `zh-Hans-CN`.
 - `AgentService.findBestAvailableAgent(departmentId, requiredSkillIds)` no longer returns a user who is not staff, to whom the ticket could not be assigned.
+- A ticket can be assigned to somebody who was made an agent earlier in the same transaction, and not to somebody whose role was taken away in it.
 
 ## [0.2.20] - 2026-12-30
 
