@@ -112,6 +112,17 @@ class AgentServiceTest {
     }
 
     @Test
+    void findBestAvailableAgent_shouldPassOverSomebodyWhoIsNotStaff() {
+        AgentProfile customer = createTestAgent();
+        customer.setAgent(false);
+        AgentProfile agent = createTestAgent();
+        agent.setId(2L);
+        when(agentRepository.findByDepartmentIdAndActiveTrueOrderByName(5L)).thenReturn(List.of(customer, agent));
+
+        assertEquals(2L, agentService.findBestAvailableAgent(5L, null).orElseThrow().getId());
+    }
+
+    @Test
     void findBestAvailableAgent_shouldFilterByCapacity() {
         AgentProfile agent = createTestAgent();
         AgentCapacity cap = new AgentCapacity();

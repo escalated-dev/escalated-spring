@@ -178,6 +178,7 @@ public class AgentService {
         }
 
         return candidates.stream()
+                .filter(ExtensionService::staff)
                 .filter(
                         agent ->
                                 access == null
