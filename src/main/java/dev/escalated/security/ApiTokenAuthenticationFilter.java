@@ -95,7 +95,8 @@ public class ApiTokenAuthenticationFilter extends OncePerRequestFilter {
                 return;
             }
 
-            if (path(request).startsWith("/escalated/api/v1/") && RoutePermissions.isStaffPath(path(request))) {
+            String route = MatchedRoute.decoded(request);
+            if (route.startsWith("/escalated/api/v1/") && RoutePermissions.isStaffPath(route)) {
                 var hit = limits.increment("staff:" + apiToken.getId(), java.time.Duration.ofMinutes(1));
                 response.setHeader("Cache-Control", "no-store");
                 response.setHeader("X-RateLimit-Limit", "60");

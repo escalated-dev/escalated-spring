@@ -25,10 +25,14 @@ import org.springframework.security.web.access.intercept.RequestAuthorizationCon
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
 @Configuration
 @EnableWebSecurity
 public class EscalatedSecurityConfig {
+
+    /** The mapping of the application's controllers, by its name in Spring MVC. */
+    private static final String ROUTER = "requestMappingHandlerMapping";
 
     private final ApiTokenAuthenticationFilter apiTokenFilter;
     private final EscalatedAuthorization authorization;
@@ -63,9 +67,12 @@ public class EscalatedSecurityConfig {
         this.apiTokenFilter = apiTokenFilter;
         this.authorization = authorization;
         this.properties = properties;
-        this.accessFeaturesFilter = new EnsureAccessFeaturesFilter(accessFeatures, properties);
-        this.routePermissionsFilter = new EnforceRoutePermissionsFilter(accessControl, ticketStatuses);
-        this.twoFactorFilter = new RequireTwoFactorFilter(twoFactor);
+        // Looked up when a request comes in: the controllers are not registered yet.
+        MatchedRoute routes = new MatchedRoute(() -> beans.containsBean(ROUTER)
+                ? beans.getBean(ROUTER, RequestMappingHandlerMapping.class) : null);
+        this.accessFeaturesFilter = new EnsureAccessFeaturesFilter(accessFeatures, properties, routes);
+        this.routePermissionsFilter = new EnforceRoutePermissionsFilter(accessControl, ticketStatuses, routes);
+        this.twoFactorFilter = new RequireTwoFactorFilter(twoFactor, routes);
     }
 
     /**
@@ -203,8 +210,8 @@ public class EscalatedSecurityConfig {
                     response.setStatus(403);
                     response.setContentType("application/json");
                     response.getWriter().write("{\"message\":\"This action is unauthorized.\"}");
-                }, request -> RoutePermissions.isStaffPath(request.getRequestURI().substring(request.getContextPath().length()))
-                        && request.getRequestURI().contains("/api/v1/")))
+                }, request -> RoutePermissions.isStaffPath(MatchedRoute.decoded(request))
+                        && MatchedRoute.decoded(request).startsWith("/escalated/api/v1/")))
                 .csrf(csrf -> csrf.disable())
                 .sessionManagement(
                         session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))

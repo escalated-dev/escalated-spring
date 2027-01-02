@@ -180,7 +180,7 @@ public final class RoutePermissions {
                 source.append(Pattern.quote(String.valueOf(c)));
             }
         }
-        return Pattern.compile("^" + source + "$");
+        return Pattern.compile("^" + source + "$", Pattern.DOTALL);
     }
 
     private static Entry e(String methods, String pattern, String... slugs) {

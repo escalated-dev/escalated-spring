@@ -43,16 +43,18 @@ public class EnforceRoutePermissionsFilter extends OncePerRequestFilter {
 
     private final AccessControl access;
     private final ObjectProvider<TicketStatuses> statuses;
+    private final MatchedRoute routes;
 
-    public EnforceRoutePermissionsFilter(AccessControl access, ObjectProvider<TicketStatuses> statuses) {
+    EnforceRoutePermissionsFilter(AccessControl access, ObjectProvider<TicketStatuses> statuses, MatchedRoute routes) {
         this.access = access;
         this.statuses = statuses;
+        this.routes = routes;
     }
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
-        String path = request.getRequestURI().substring(request.getContextPath().length());
+        String path = routes.of(request);
         if (!access.checksRoute(path) || !RoutePermissions.isStaffPath(path)) {
             chain.doFilter(request, response);
             return;
