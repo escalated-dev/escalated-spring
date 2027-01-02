@@ -3,6 +3,10 @@ package dev.escalated.security;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.AppenderBase;
 import dev.escalated.models.AgentProfile;
 import dev.escalated.models.AgentSkill;
 import dev.escalated.models.Automation;
@@ -32,11 +36,11 @@ import jakarta.persistence.EntityManager;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
-import org.hibernate.SessionFactory;
-import org.hibernate.stat.Statistics;
+import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.security.access.AccessDeniedException;
@@ -211,18 +215,32 @@ class AssigneeEligibilityTest {
         manager.persist(held);
     }
 
+    /** The statements {@code work} runs on this thread; schedulers and listeners run on others. */
     private long queries(Runnable work) {
         manager.flush();
-        Statistics statistics = manager.getEntityManagerFactory().unwrap(SessionFactory.class).getStatistics();
-        boolean enabled = statistics.isStatisticsEnabled();
-        statistics.setStatisticsEnabled(true);
-        statistics.clear();
+        Logger sql = (Logger) LoggerFactory.getLogger("org.hibernate.SQL");
+        Level level = sql.getLevel();
+        String thread = Thread.currentThread().getName();
+        AtomicLong statements = new AtomicLong();
+        AppenderBase<ILoggingEvent> counter = new AppenderBase<>() {
+            @Override
+            protected void append(ILoggingEvent event) {
+                if (thread.equals(event.getThreadName())) {
+                    statements.incrementAndGet();
+                }
+            }
+        };
+        counter.start();
+        sql.addAppender(counter);
+        sql.setLevel(Level.DEBUG);
         try {
             work.run();
-            return statistics.getPrepareStatementCount();
         } finally {
-            statistics.setStatisticsEnabled(enabled);
+            sql.setLevel(level);
+            sql.detachAppender(counter);
         }
+        assertThat(statements.get()).isPositive();
+        return statements.get();
     }
 
     /** Without a transaction around it, as the schedulers run the rules: what is read back was committed. */
