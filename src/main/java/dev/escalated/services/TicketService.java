@@ -899,6 +899,10 @@ public class TicketService {
         }
         java.util.function.Supplier<Ticket> change =
                 () -> {
+                    if (access != null && ticket.getAssignedAgent() != null) {
+                        // The check reads the stored profile: a role changed earlier in this transaction counts.
+                        agentRepository.flush();
+                    }
                     ticket.setDepartment(department);
                     if (access != null
                             && ticket.getAssignedAgent() != null

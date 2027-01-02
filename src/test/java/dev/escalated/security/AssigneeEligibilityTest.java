@@ -121,6 +121,58 @@ class AssigneeEligibilityTest {
         assertThat(tickets.findById(ticket.getId()).orElseThrow().getAssignedAgent()).isEqualTo(granted ? person : null);
     }
 
+    @ParameterizedTest
+    @CsvSource({"true", "false"})
+    void aRoleChangedEarlierInTheTransactionCountsForAChatTransfer(boolean granted) {
+        AgentProfile person = profile(true, !granted, false);
+        Department department = department("Transfer");
+        ChatSession chat = chats.start("Visitor", "visitor@example.test", "Hello", null);
+        manager.flush();
+        users.updateRole(person.getId(), "agent", granted, null);
+
+        if (granted) {
+            chats.transfer(chat.getId(), person.getId(), department.getId());
+        } else {
+            assertThatThrownBy(() -> chats.transfer(chat.getId(), person.getId(), department.getId()))
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
+
+        Ticket moved = tickets.findById(chat.getTicketId()).orElseThrow();
+        assertThat(moved.getAssignedAgent()).isEqualTo(granted ? person : null);
+        assertThat(moved.getDepartment()).isEqualTo(granted ? department : null);
+    }
+
+    /** A department change keeps the assignee only while they are staff. */
+    @ParameterizedTest
+    @CsvSource({"ticket,true", "ticket,false", "workflow,true", "workflow,false"})
+    void aRoleChangedEarlierInTheTransactionCountsForADepartmentChange(String by, boolean granted) {
+        AgentProfile person = profile(true, true, false);
+        Department department = department("Move");
+        Ticket ticket = ticket();
+        ticket.setAssignedAgent(person);
+        if (granted) {
+            person.setAgent(false);
+        }
+        manager.flush();
+        users.updateRole(person.getId(), "agent", granted, null);
+
+        if ("workflow".equals(by)) {
+            workflows.execute(ticket, "[{\"type\":\"set_department\",\"value\":\"" + department.getId() + "\"}]");
+        } else {
+            service.changeDepartment(ticket.getId(), department.getId(), "host@example.test");
+        }
+
+        Ticket moved = tickets.findById(ticket.getId()).orElseThrow();
+        assertThat(moved.getDepartment()).isEqualTo(department);
+        assertThat(moved.getAssignedAgent()).isEqualTo(granted ? person : null);
+    }
+
+    private Department department(String name) {
+        Department department = new Department();
+        department.setName(name);
+        return departments.save(department);
+    }
+
     /** While visibility is not limited, more candidates to choose from mean no more queries. */
     @Test
     void choosingAnAgentDoesNotReadEveryCandidateAgain() {
