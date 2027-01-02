@@ -3,12 +3,15 @@ package dev.escalated.security;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.escalated.models.AgentProfile;
+import dev.escalated.models.AgentSkill;
 import dev.escalated.models.Automation;
 import dev.escalated.models.ChatRoutingRule;
 import dev.escalated.models.ChatSession;
 import dev.escalated.models.DeferredWorkflowJob;
 import dev.escalated.models.Department;
 import dev.escalated.models.EscalationRule;
+import dev.escalated.models.Skill;
+import dev.escalated.models.SkillRoutingDepartment;
 import dev.escalated.models.Ticket;
 import dev.escalated.models.TicketPriority;
 import dev.escalated.repositories.AgentProfileRepository;
@@ -16,15 +19,19 @@ import dev.escalated.repositories.DeferredWorkflowJobRepository;
 import dev.escalated.repositories.DepartmentRepository;
 import dev.escalated.repositories.TicketRepository;
 import dev.escalated.scheduling.SlaScheduler;
+import dev.escalated.services.AgentService;
 import dev.escalated.services.AutomationRunner;
 import dev.escalated.services.ChatRoutingService;
 import dev.escalated.services.ChatSessionService;
+import dev.escalated.services.SkillRoutingService;
 import dev.escalated.services.TicketService;
 import dev.escalated.services.WorkflowExecutorService;
 import jakarta.persistence.EntityManager;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import org.hibernate.SessionFactory;
+import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -45,6 +52,8 @@ class AssigneeEligibilityTest {
 
     @Autowired TicketAccess access;
     @Autowired TicketService service;
+    @Autowired AgentService agentService;
+    @Autowired SkillRoutingService skillRouting;
     @Autowired TicketRepository tickets;
     @Autowired AgentProfileRepository agents;
     @Autowired DepartmentRepository departments;
@@ -85,6 +94,58 @@ class AssigneeEligibilityTest {
         assertThat(loaded.isActive()).isTrue();
 
         assertThat(access.canAssign(ticket, loaded)).isFalse();
+    }
+
+    /** While visibility is not limited, more candidates to choose from mean no more queries. */
+    @Test
+    void choosingAnAgentDoesNotReadEveryCandidateAgain() {
+        Department department = new Department();
+        department.setName("Counted");
+        departments.save(department);
+        Skill skill = new Skill();
+        skill.setName("Counted");
+        skill.setSlug("counted");
+        manager.persist(skill);
+        SkillRoutingDepartment mapping = new SkillRoutingDepartment();
+        mapping.setSkill(skill);
+        mapping.setDepartment(department);
+        manager.persist(mapping);
+        Ticket ticket = ticket();
+        ticket.setDepartment(department);
+
+        candidate(department, skill);
+        long agentOfOne = queries(() -> assertThat(agentService.findBestAvailableAgentForTicket(ticket, null)).isPresent());
+        long skillOfOne = queries(() -> assertThat(skillRouting.findMatchingAgents(ticket)).hasSize(1));
+        candidate(department, skill);
+        candidate(department, skill);
+
+        assertThat(queries(() -> assertThat(agentService.findBestAvailableAgentForTicket(ticket, null)).isPresent()))
+                .isEqualTo(agentOfOne);
+        assertThat(queries(() -> assertThat(skillRouting.findMatchingAgents(ticket)).hasSize(3))).isEqualTo(skillOfOne);
+    }
+
+    private void candidate(Department department, Skill skill) {
+        AgentProfile candidate = profile(true, true, false);
+        candidate.setAvailable(true);
+        candidate.setDepartment(department);
+        AgentSkill held = new AgentSkill();
+        held.setUserId(candidate.getId());
+        held.setSkill(skill);
+        manager.persist(held);
+    }
+
+    private long queries(Runnable work) {
+        manager.flush();
+        Statistics statistics = manager.getEntityManagerFactory().unwrap(SessionFactory.class).getStatistics();
+        boolean enabled = statistics.isStatisticsEnabled();
+        statistics.setStatisticsEnabled(true);
+        statistics.clear();
+        try {
+            work.run();
+            return statistics.getPrepareStatementCount();
+        } finally {
+            statistics.setStatisticsEnabled(enabled);
+        }
     }
 
     /** Without a transaction around it, as the schedulers run the rules: what is read back was committed. */

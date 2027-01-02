@@ -138,6 +138,15 @@ public class TicketAccess {
                 });
     }
 
+    /**
+     * Whether the candidate, loaded just now, may be offered or chosen for the ticket. While ticket
+     * visibility is not limited this asks the database nothing more, so a list of candidates costs one
+     * query; {@link #canAssign} checks the one who gets the ticket.
+     */
+    public boolean canChoose(Ticket ticket, AgentProfile candidate) {
+        return enabled() ? canAssign(ticket, candidate) : activeStaff(candidate);
+    }
+
     private static boolean activeStaff(AgentProfile agent) {
         return agent != null && agent.isActive() && (agent.isAgent() || agent.isAdmin());
     }
