@@ -79,7 +79,7 @@ public class SkillRoutingService {
 
         List<AgentProfile> profiles = agentProfileRepository.findAllById(candidates);
         return profiles.stream()
-                .filter(ap -> access == null || access.canAssign(ticket, ap))
+                .filter(ap -> access == null || access.canChoose(ticket, ap))
                 .filter(ap -> ap.isActive() && ap.isAvailable())
                 .filter(
                         ap -> {
