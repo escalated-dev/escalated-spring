@@ -226,6 +226,10 @@ public class WorkflowExecutorService {
             log.warn("[WorkflowExecutor] set_department: department #{} not found", deptId);
             return;
         }
+        if (access != null && ticket.getAssignedAgent() != null) {
+            // The check reads the stored profile: a role changed earlier in this transaction counts.
+            agentRepository.flush();
+        }
         ticket.setDepartment(dept.get());
         if (access != null
                 && ticket.getAssignedAgent() != null
