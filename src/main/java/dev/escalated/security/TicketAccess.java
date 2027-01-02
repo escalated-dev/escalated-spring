@@ -16,7 +16,11 @@ import jakarta.persistence.EntityNotFoundException;
 
 import org.hibernate.Hibernate;
 import org.hibernate.Session;
+import org.hibernate.engine.spi.EntityEntry;
+import org.hibernate.engine.spi.PersistenceContext;
 import org.hibernate.engine.spi.SessionFactoryImplementor;
+import org.hibernate.engine.spi.SessionImplementor;
+import org.hibernate.persister.entity.EntityPersister;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.orm.jpa.EntityManagerFactoryUtils;
@@ -130,12 +134,55 @@ public class TicketAccess {
         if (candidate == null || candidate.getId() == null) {
             return false;
         }
-        // As stored now: a loaded profile may be out of date, or detached and no longer able to load.
+        // As stored now, with what this transaction has changed: a loaded profile may be out of date,
+        // or detached and no longer able to load.
         return readCurrent(
                 session -> {
-                    AgentProfile current = session.get(AgentProfile.class, candidate.getId());
+                    AgentProfile current =
+                            withPending(candidate.getId(), session.get(AgentProfile.class, candidate.getId()));
                     return enabled() ? eligible(ticket, current, session) : activeStaff(current);
                 });
+    }
+
+    /**
+     * The stored profile with the changes of the current transaction that are not written yet, or null
+     * when it is removed in it. Flushing instead would also write, and so check, a ticket that is still
+     * being changed.
+     */
+    private AgentProfile withPending(Long id, AgentProfile stored) {
+        EntityManager manager =
+                EntityManagerFactoryUtils.getTransactionalEntityManager(factories.getObject());
+        if (manager == null) {
+            return stored;
+        }
+        SessionImplementor session = manager.unwrap(SessionImplementor.class);
+        EntityPersister persister =
+                session.getFactory().getMappingMetamodel().getEntityDescriptor(AgentProfile.class);
+        PersistenceContext context = session.getPersistenceContextInternal();
+        Object loaded = context.getEntity(session.generateEntityKey(id, persister));
+        EntityEntry entry = loaded == null ? null : context.getEntry(loaded);
+        if (entry == null) {
+            return stored;
+        }
+        if (entry.getStatus().isDeletedOrGone()) {
+            return null;
+        }
+        if (!entry.isExistsInDatabase()) {
+            return (AgentProfile) loaded;
+        }
+        if (stored == null || entry.getLoadedState() == null) {
+            return stored;
+        }
+        Object[] values = persister.getPropertyValues(loaded);
+        int[] changed = persister.findDirty(values, entry.getLoadedState(), loaded, session);
+        if (changed != null) {
+            for (int property : changed) {
+                if (!persister.getPropertyTypes()[property].isCollectionType()) {
+                    persister.setValue(stored, property, values[property]);
+                }
+            }
+        }
+        return stored;
     }
 
     /**

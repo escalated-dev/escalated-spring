@@ -317,8 +317,6 @@ public class ChatSessionService {
         if (access == null) {
             move.get();
         } else {
-            // The check reads the stored profile: a role changed earlier in this transaction counts.
-            agentProfiles.flush();
             access.withoutRestriction(move);
         }
 

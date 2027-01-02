@@ -26,6 +26,7 @@ import dev.escalated.repositories.TicketRepository;
 import dev.escalated.services.AdvancedReportingService;
 import dev.escalated.services.TicketSearch;
 import dev.escalated.services.TicketService;
+import dev.escalated.services.WorkflowExecutorService;
 
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityNotFoundException;
@@ -67,6 +68,7 @@ class TicketVisibilityTest {
     @Autowired TicketService service;
     @Autowired AdvancedReportingService reports;
     @Autowired TicketSearch search;
+    @Autowired WorkflowExecutorService workflows;
     @Autowired TicketAccess access;
     @Autowired EscalatedProperties properties;
     @Autowired EntityManager em;
@@ -117,6 +119,28 @@ class TicketVisibilityTest {
         hidden = ticket(other, "Hidden", "Company", "007");
         ticket(null, "No department", null, null);
         em.flush();
+    }
+
+    /** The ticket is checked with the assignee it ends up with, not with the one it is taken from. */
+    @Test
+    void aWorkflowTakesATicketFromAnAgentWhoIsNoLongerActive() {
+        AgentProfile gone = AccessTestSupport.staff(agents, "gone", false, null);
+        gone.setDepartment(own);
+        gone.setActive(false);
+        visible.setAssignedAgent(gone);
+        em.flush();
+        String steps = "[{\"type\":\"change_priority\",\"value\":\"urgent\"},"
+                + "{\"type\":\"assign_agent\",\"value\":\"" + agent.getId() + "\"}]";
+
+        access.runAs(actor, () -> {
+            workflows.execute(visible, steps);
+            em.flush();
+            return null;
+        });
+
+        em.refresh(visible);
+        assertThat(visible.getPriority()).isEqualTo(TicketPriority.URGENT);
+        assertThat(visible.getAssignedAgent()).isEqualTo(agent);
     }
 
     @AfterEach
